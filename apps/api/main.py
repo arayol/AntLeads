@@ -53,12 +53,15 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 WEB_DIST = Path(__file__).resolve().parents[2] / "apps" / "web" / "dist"
 
 
+NO_CACHE_HEADERS = {"Cache-Control": "no-store, no-cache, must-revalidate"}
+
+
 @app.get("/")
 async def root():
     """Root endpoint."""
     index = WEB_DIST / "index.html"
     if index.exists():
-        return FileResponse(index)
+        return FileResponse(index, headers=NO_CACHE_HEADERS)
     return {
         "name": "AntLeads API",
         "version": "0.1.0",
@@ -82,4 +85,4 @@ if WEB_DIST.exists():
         target = WEB_DIST / full_path
         if full_path and target.is_file():
             return FileResponse(target)
-        return FileResponse(WEB_DIST / "index.html")
+        return FileResponse(WEB_DIST / "index.html", headers=NO_CACHE_HEADERS)
