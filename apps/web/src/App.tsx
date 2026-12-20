@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -8,6 +9,8 @@ import {
   Code,
   LogOut,
   Shield,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import LeadsPage from './pages/LeadsPage'
@@ -29,6 +32,7 @@ function App() {
 
 function AppContent() {
   const queryClient = useQueryClient()
+  const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768)
 
   const { data: user, isLoading } = useQuery<User>({
     queryKey: ['auth'],
@@ -66,78 +70,164 @@ function AppContent() {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <nav className="bg-white shadow-md border-b border-gray-200">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between h-16">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-blue-50 rounded-lg">
-                <TrendingUp className="text-blue-600" size={24} />
-              </div>
-              <h1 className="text-xl font-bold text-gray-900">AntLeads</h1>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div className="flex gap-2">
-                <NavLink to="/" icon={<LayoutDashboard size={18} />}>
-                  Dashboard
-                </NavLink>
-                <NavLink to="/leads" icon={<Users size={18} />}>
-                  Leads
-                </NavLink>
-                <NavLink to="/tasks" icon={<CheckSquare size={18} />}>
-                  Tasks
-                </NavLink>
-                <NavLink to="/funnel" icon={<TrendingUp size={18} />}>
-                  Funnel
-                </NavLink>
-                <NavLink to="/widgets" icon={<Code size={18} />}>
-                  Widgets
-                </NavLink>
-                {user.is_admin && (
-                  <NavLink to="/users" icon={<Shield size={18} />}>
-                    Users
-                  </NavLink>
-                )}
-              </div>
-              <span
-                style={{
-                  fontSize: '13px',
-                  color: '#6b7280',
-                  borderLeft: '1px solid #e5e7eb',
-                  paddingLeft: '12px',
-                  marginLeft: '4px',
-                }}
-              >
-                {user.username}
-              </span>
-              <button
-                type="button"
-                onClick={() => logoutMutation.mutate()}
-                disabled={logoutMutation.isPending}
-                title="Sign out"
+    <div style={{ minHeight: '100vh', display: 'flex', background: '#f9fafb' }}>
+      <aside
+        id="app-sidebar"
+        style={{
+          width: collapsed ? 72 : 240,
+          flexShrink: 0,
+          background: 'white',
+          borderRight: '1px solid #e5e7eb',
+          display: 'flex',
+          flexDirection: 'column',
+          position: 'sticky',
+          top: 0,
+          height: '100vh',
+          overflowY: 'auto',
+        }}
+      >
+        <div
+          style={{
+            padding: collapsed ? '12px 0' : '12px 16px',
+            borderBottom: '1px solid #e5e7eb',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: collapsed ? 'center' : 'space-between',
+            gap: '8px',
+          }}
+        >
+          {!collapsed && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 12px',
-                  fontSize: '14px',
-                  fontWeight: 500,
-                  color: '#374151',
-                  background: 'transparent',
-                  border: '1px solid #e5e7eb',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
+                  justifyContent: 'center',
+                  width: '36px',
+                  height: '36px',
+                  background: '#eff6ff',
+                  borderRadius: '0.5rem',
+                  flexShrink: 0,
                 }}
               >
-                <LogOut size={16} />
-                Sign out
-              </button>
+                <TrendingUp size={22} color="#2563eb" />
+              </div>
+              <h1 style={{ fontSize: '20px', fontWeight: 700, color: '#111827', margin: 0 }}>
+                AntLeads
+              </h1>
             </div>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={() => setCollapsed((value) => !value)}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-expanded={!collapsed}
+            aria-controls="app-sidebar"
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            style={{
+              width: '44px',
+              height: '44px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              background: 'transparent',
+              border: '1px solid #e5e7eb',
+              borderRadius: '0.5rem',
+              cursor: 'pointer',
+              color: '#374151',
+              flexShrink: 0,
+            }}
+          >
+            {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+          </button>
         </div>
-      </nav>
 
-      <main>
+        <nav
+          aria-label="Main navigation"
+          style={{
+            flex: 1,
+            padding: collapsed ? '12px 8px' : '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '4px',
+          }}
+        >
+          <NavLink to="/" icon={<LayoutDashboard size={18} />} collapsed={collapsed}>
+            Dashboard
+          </NavLink>
+          <NavLink to="/leads" icon={<Users size={18} />} collapsed={collapsed}>
+            Leads
+          </NavLink>
+          <NavLink to="/tasks" icon={<CheckSquare size={18} />} collapsed={collapsed}>
+            Tasks
+          </NavLink>
+          <NavLink to="/funnel" icon={<TrendingUp size={18} />} collapsed={collapsed}>
+            Funnel
+          </NavLink>
+          <NavLink to="/widgets" icon={<Code size={18} />} collapsed={collapsed}>
+            Widgets
+          </NavLink>
+          {user.is_admin && (
+            <NavLink to="/users" icon={<Shield size={18} />} collapsed={collapsed}>
+              Users
+            </NavLink>
+          )}
+        </nav>
+
+        <div
+          style={{
+            borderTop: '1px solid #e5e7eb',
+            padding: collapsed ? '12px 8px' : '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '8px',
+          }}
+        >
+          {!collapsed && (
+            <span
+              title={user.username}
+              style={{
+                fontSize: '13px',
+                color: '#6b7280',
+                padding: '0 4px',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {user.username}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => logoutMutation.mutate()}
+            disabled={logoutMutation.isPending}
+            title={collapsed ? 'Sign out' : undefined}
+            aria-label="Sign out"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: collapsed ? 'center' : 'flex-start',
+              gap: collapsed ? 0 : '8px',
+              minHeight: '44px',
+              width: '100%',
+              padding: collapsed ? 0 : '10px 12px',
+              fontSize: '14px',
+              fontWeight: 500,
+              color: '#374151',
+              background: 'transparent',
+              border: '1px solid #e5e7eb',
+              borderRadius: '0.5rem',
+              cursor: 'pointer',
+            }}
+          >
+            <LogOut size={18} />
+            {!collapsed && <span>Sign out</span>}
+          </button>
+        </div>
+      </aside>
+
+      <main style={{ flex: 1, minWidth: 0 }}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           <Route path="/leads" element={<LeadsPage />} />
@@ -147,7 +237,6 @@ function AppContent() {
           {user.is_admin && <Route path="/users" element={<UsersPage />} />}
         </Routes>
       </main>
-
     </div>
   )
 }
@@ -156,25 +245,43 @@ function NavLink({
   to,
   icon,
   children,
+  collapsed,
 }: {
   to: string
   icon: React.ReactNode
   children: React.ReactNode
+  collapsed: boolean
 }) {
   const location = useLocation();
   const isActive = location.pathname === to;
+  const label = typeof children === 'string' ? children : undefined;
 
   return (
     <Link
       to={to}
-      className={`touch-target flex items-center gap-3 px-4 py-3 text-sm font-medium rounded-lg transition-all duration-200 ${
-        isActive
-          ? 'text-blue-600 bg-blue-50 shadow-sm'
-          : 'text-gray-700 hover:text-blue-600 hover:bg-blue-50 hover:shadow-sm'
-      }`}
+      title={collapsed ? label : undefined}
+      aria-label={collapsed ? label : undefined}
+      aria-current={isActive ? 'page' : undefined}
+      className="touch-target"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: collapsed ? 'center' : 'flex-start',
+        gap: collapsed ? 0 : '12px',
+        minHeight: '44px',
+        padding: collapsed ? 0 : '10px 12px',
+        borderRadius: '0.5rem',
+        fontSize: '14px',
+        fontWeight: 500,
+        textDecoration: 'none',
+        whiteSpace: 'nowrap',
+        color: isActive ? '#1d4ed8' : '#374151',
+        background: isActive ? '#eff6ff' : 'transparent',
+        boxShadow: isActive ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
+      }}
     >
-      {icon}
-      {children}
+      <span style={{ display: 'inline-flex', flexShrink: 0 }}>{icon}</span>
+      {!collapsed && <span>{children}</span>}
     </Link>
   )
 }
