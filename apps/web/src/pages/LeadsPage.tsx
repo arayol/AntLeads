@@ -61,6 +61,17 @@ export default function LeadsPage() {
     }
   }, [])
 
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        'antleads:leadsFilters',
+        JSON.stringify({ search, owner: ownerFilter })
+      )
+    } catch {
+      // ignore storage errors
+    }
+  }, [search, ownerFilter])
+
   const { data, isLoading } = useQuery<LeadsResponse>({
     queryKey: ['leads', 'all'],
     queryFn: async () => {

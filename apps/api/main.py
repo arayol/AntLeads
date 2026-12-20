@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from apps.api.config import settings
 from apps.api.database import AsyncSessionLocal, engine, init_db
 from apps.api.models import UserORM
-from apps.api.routes import admin, auth, automation, funnel, leads, settings as settings_routes, tasks, widgets
+from apps.api.routes import admin, auth, automation, data as data_routes, funnel, leads, settings as settings_routes, tasks, widgets
 from apps.api.security import hash_password
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -149,6 +149,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
+app.include_router(data_routes.router, prefix="/api/v1/data", tags=["data"])
 app.include_router(leads.router, prefix="/api/v1/leads", tags=["leads"])
 app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
 app.include_router(funnel.router, prefix="/api/v1/funnel", tags=["funnel"])

@@ -179,3 +179,92 @@ export const automationApi = {
     return data
   },
 }
+
+const rawApi = axios.create({
+  baseURL: '/api/v1',
+})
+
+rawApi.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url: string = error.config?.url ?? ''
+    if (error.response?.status === 401 && !url.startsWith('/auth/')) {
+      window.location.reload()
+    }
+    return Promise.reject(error)
+  }
+)
+
+function filenameFromDisposition(disposition: string | undefined, fallback: string): string {
+  if (!disposition) return fallback
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(disposition)
+  return match ? decodeURIComponent(match[1].replace(/"/g, '')) : fallback
+}
+
+export interface ExportFiltersPayload {
+  search?: string
+  owner?: string
+}
+
+export const dataApi = {
+  template: async () => {
+    const response = await rawApi.get('/data/template', { responseType: 'blob' })
+    return {
+      blob: response.data as Blob,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        'modelo-importacao-leads.csv'
+      ),
+    }
+  },
+
+  exportPreview: async (filters: ExportFiltersPayload | undefined, scope: string) => {
+    const { data } = await rawApi.post<{ count: number }>('/data/export/preview', {
+      filters,
+      scope,
+    })
+    return data
+  },
+
+  exportLeads: async (payload: {
+    format: 'csv' | 'json'
+    scope: 'all' | 'filtered'
+    filters?: ExportFiltersPayload
+    fields: string[]
+  }) => {
+    const response = await rawApi.post('/data/export', payload, { responseType: 'blob' })
+    return {
+      blob: response.data as Blob,
+      filename: filenameFromDisposition(
+        response.headers['content-disposition'],
+        `voxxone-leads.${payload.format}`
+      ),
+    }
+  },
+
+  importPreview: async (
+    file: File,
+    mapping: Record<string, string | null> | null,
+    duplicateMode: string
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (mapping) form.append('mapping', JSON.stringify(mapping))
+    form.append('duplicate_mode', duplicateMode)
+    const { data } = await rawApi.post('/data/import/preview', form)
+    return data
+  },
+
+  importCommit: async (
+    file: File,
+    mapping: Record<string, string | null> | null,
+    duplicateMode: string
+  ) => {
+    const form = new FormData()
+    form.append('file', file)
+    if (mapping) form.append('mapping', JSON.stringify(mapping))
+    form.append('duplicate_mode', duplicateMode)
+    const { data } = await rawApi.post('/data/import/commit', form)
+    return data
+  },
+}

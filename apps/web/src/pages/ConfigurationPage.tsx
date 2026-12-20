@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle, Moon, Sun, TrendingUp, Upload, Trash2 } from 'lucide-react'
-import { settingsApi } from '../services/api'
+import { authApi, settingsApi } from '../services/api'
 import { useSettings } from '../settings'
 import { useTranslation, type Theme } from '../i18n'
-import type { AppSettings } from '../types'
+import type { AppSettings, User } from '../types'
+import DataSection from '../components/DataSection'
 
 const MAX_LOGO_BYTES = 512 * 1024
 const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
@@ -16,6 +17,12 @@ export default function ConfigurationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+
+  const { data: currentUser } = useQuery<User>({
+    queryKey: ['auth'],
+    queryFn: authApi.me,
+    retry: false,
+  })
 
   const updateMutation = useMutation({
     mutationFn: (updates: Partial<AppSettings>) => settingsApi.update(updates),
@@ -270,6 +277,8 @@ export default function ConfigurationPage() {
           <option value="es">{t('Spanish')}</option>
         </select>
       </div>
+
+      <DataSection isAdmin={currentUser?.is_admin === true} />
     </div>
   )
 }

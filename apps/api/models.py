@@ -120,6 +120,21 @@ class UserORM(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class DataTransferLogORM(Base):
+    """Simple log for lead export/import operations."""
+
+    __tablename__ = "data_transfer_logs"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    kind = Column(String(20), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    username = Column(String(100), nullable=False)
+    format = Column(String(10), nullable=False)
+    filename = Column(String(255), nullable=True)
+    row_count = Column(Integer, nullable=False, default=0)
+    result = Column(Text, nullable=True)
+
+
 class AppSettingsORM(Base):
     """Global interface settings (single row, id=1)."""
 
