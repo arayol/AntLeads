@@ -85,6 +85,11 @@
   align-items: start;
 }
 
+.ld-grid.ld-single {
+  grid-template-columns: 1fr;
+  max-width: 860px;
+}
+
 .ld-card {
   background: var(--lf-panel);
   border: 1px solid var(--lf-line-2);
@@ -484,7 +489,12 @@
 }
 
 @media (max-width: 640px) {
-  .ld-card {
+  .ld-grid.ld-single {
+  grid-template-columns: 1fr;
+  max-width: 860px;
+}
+
+.ld-card {
     padding: 16px;
   }
 

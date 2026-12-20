@@ -289,6 +289,11 @@ const translations: Record<Language, Record<string, string>> = {
     'Export or import leads as CSV or JSON.':
       'Exporte ou importe leads em CSV ou JSON.',
     'Open data settings': 'Abrir Dados',
+    'Export data': 'Exportar Dados',
+    Import: 'Importar',
+    'Data import': 'Importação de dados',
+    'Back to leads': 'Voltar para Leads',
+    'Import leads from a CSV or JSON file.': 'Importe leads a partir de um arquivo CSV ou JSON.',
     // Configuration
     'Customize the AntLeads interface': 'Personalize a interface do AntLeads',
     Logo: 'Logotipo',
@@ -591,6 +596,11 @@ const translations: Record<Language, Record<string, string>> = {
     'Export or import leads as CSV or JSON.':
       'Exporta o importa leads en CSV o JSON.',
     'Open data settings': 'Abrir Datos',
+    'Export data': 'Exportar datos',
+    Import: 'Importar',
+    'Data import': 'Importación de datos',
+    'Back to leads': 'Volver a Leads',
+    'Import leads from a CSV or JSON file.': 'Importa leads desde un archivo CSV o JSON.',
     // Configuration
     'Customize the AntLeads interface': 'Personaliza la interfaz de AntLeads',
     Logo: 'Logotipo',

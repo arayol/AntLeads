@@ -244,9 +244,11 @@ function statusLabel(status: PreviewRow['status']): string {
 export default function DataSection({
   isAdmin,
   showHeader = true,
+  mode = 'both',
 }: {
   isAdmin: boolean
   showHeader?: boolean
+  mode?: 'both' | 'export' | 'import'
 }) {
   return (
     <section
@@ -265,9 +267,9 @@ export default function DataSection({
         </div>
       )}
       <fieldset className="ld-fieldset" disabled={!isAdmin} aria-disabled={!isAdmin}>
-        <div className="ld-grid">
-          <ExportArea isAdmin={isAdmin} />
-          <ImportArea isAdmin={isAdmin} />
+        <div className={`ld-grid${mode === 'both' ? '' : ' ld-single'}`}>
+          {mode !== 'import' && <ExportArea isAdmin={isAdmin} />}
+          {mode !== 'export' && <ImportArea isAdmin={isAdmin} />}
         </div>
       </fieldset>
     </section>

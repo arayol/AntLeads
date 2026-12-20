@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import { authApi, leadsApi, teamApi } from '../services/api'
 import { useTranslation } from '../i18n'
 import {
@@ -1040,6 +1041,7 @@ function NewLeadModal({
   notify: (message: string) => void
 }) {
   const { t } = useTranslation()
+  const navigate = useNavigate()
   const dialogRef = useRef<HTMLFormElement>(null)
   const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
@@ -1305,6 +1307,17 @@ function NewLeadModal({
         <div className="lf-actions">
           <button type="button" className="lf-btn lf-ghost" onClick={onClose}>
             {t('Cancel')}
+          </button>
+          <button
+            type="button"
+            className="lf-btn"
+            onClick={() => {
+              onClose()
+              navigate('/import')
+            }}
+            disabled={submitting}
+          >
+            {t('Import')}
           </button>
           <button
             type="button"

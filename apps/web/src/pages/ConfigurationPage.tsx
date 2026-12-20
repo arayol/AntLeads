@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle, Moon, Sun, TrendingUp, Upload, Trash2 } from 'lucide-react'
-import { settingsApi } from '../services/api'
+import { authApi, settingsApi } from '../services/api'
 import { useSettings } from '../settings'
 import { useTranslation, type Theme } from '../i18n'
-import type { AppSettings } from '../types'
+import type { AppSettings, User } from '../types'
 import McpKeysSection from '../components/McpKeysSection'
+import DataSection from '../components/DataSection'
 import '../configuration.css'
 
 const MAX_LOGO_BYTES = 512 * 1024
@@ -18,7 +19,13 @@ export default function ConfigurationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
-  const [activeTab, setActiveTab] = useState<'customization' | 'integrations' | 'mcp'>('customization')
+
+  const { data: currentUser } = useQuery<User>({
+    queryKey: ['auth'],
+    queryFn: authApi.me,
+    retry: false,
+  })
+  const [activeTab, setActiveTab] = useState<'customization' | 'export' | 'integrations' | 'mcp'>('customization')
 
   const updateMutation = useMutation({
     mutationFn: (updates: Partial<AppSettings>) => settingsApi.update(updates),
@@ -84,6 +91,7 @@ export default function ConfigurationPage() {
 
   const tabs = [
     { key: 'customization', label: t('Customization') },
+    { key: 'export', label: t('Export data') },
     { key: 'integrations', label: t('Integrations') },
     { key: 'mcp', label: 'MCP' },
   ] as const
@@ -318,6 +326,21 @@ export default function ConfigurationPage() {
         </select>
       </div>
 
+        </div>
+      )}
+
+      {activeTab === 'export' && (
+        <div
+          id="config-panel-export"
+          role="tabpanel"
+          aria-labelledby="config-tab-export"
+          className="config-panel"
+        >
+          <DataSection
+            isAdmin={currentUser?.is_admin === true}
+            showHeader={false}
+            mode="export"
+          />
         </div>
       )}
 

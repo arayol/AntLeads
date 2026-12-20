@@ -20,6 +20,7 @@ import FunnelPage from './pages/FunnelPage'
 import WidgetsPage from './pages/WidgetsPage'
 import UsersPage from './pages/UsersPage'
 import ConfigurationPage from './pages/ConfigurationPage'
+import ImportPage from './pages/ImportPage'
 import LoginPage from './pages/LoginPage'
 import { SettingsProvider, useSettings } from './settings'
 import { useTranslation } from './i18n'
@@ -281,6 +282,7 @@ function AppContent() {
           <Route path="/widgets" element={<WidgetsPage />} />
           {user.is_admin && <Route path="/users" element={<UsersPage />} />}
           <Route path="/configuration" element={<ConfigurationPage />} />
+          <Route path="/import" element={<ImportPage />} />
         </Routes>
       </main>
     </div>
