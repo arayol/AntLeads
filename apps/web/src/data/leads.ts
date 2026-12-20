@@ -7,7 +7,6 @@ export const LEAD_STAGES = [
   { value: 'qualified', colorVar: '--lf-stage-qualified' },
   { value: 'proposal', colorVar: '--lf-stage-proposal' },
   { value: 'won', colorVar: '--lf-stage-won' },
-  { value: 'lost', colorVar: '--lf-stage-lost' },
   { value: 'archived', colorVar: '--lf-stage-archived' },
 ] as const
 
@@ -64,5 +63,5 @@ export function isValidEmail(value: string): boolean {
 }
 
 export function isOpenLead(stage: string): boolean {
-  return stage !== 'won' && stage !== 'lost' && stage !== 'archived'
+  return stage !== 'won' && stage !== 'archived'
 }

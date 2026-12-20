@@ -213,7 +213,7 @@ async def update_lead(
         lead_orm.contacted_at = datetime.utcnow()
 
     # Track closed_at
-    if request.stage and request.stage in [LeadStage.WON, LeadStage.LOST] and not lead_orm.closed_at:
+    if request.stage and request.stage in [LeadStage.WON, LeadStage.ARCHIVED] and not lead_orm.closed_at:
         lead_orm.closed_at = datetime.utcnow()
 
     lead_orm.updated_at = datetime.utcnow()

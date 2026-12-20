@@ -49,6 +49,7 @@ async def ensure_lead_schema():
             await conn.execute(text("ALTER TABLE leads ADD COLUMN owner VARCHAR(120)"))
         if "next_action_date" not in columns:
             await conn.execute(text("ALTER TABLE leads ADD COLUMN next_action_date VARCHAR(10)"))
+        await conn.execute(text("UPDATE leads SET stage = 'ARCHIVED' WHERE stage = 'LOST'"))
 
 
 async def seed_initial_user():

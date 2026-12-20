@@ -46,7 +46,6 @@ class LeadStage(str, Enum):
     PROPOSAL = "proposal"
     NEGOTIATION = "negotiation"
     WON = "won"
-    LOST = "lost"
     ARCHIVED = "archived"
 
 

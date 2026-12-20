@@ -29,7 +29,7 @@ export default function FunnelPage() {
     proposal: '#eab308',
     negotiation: '#f97316',
     won: '#10b981',
-    lost: '#ef4444',
+    archived: '#5c6678',
   }
 
   const axisColor = isDark ? '#9ca3af' : '#6b7280'

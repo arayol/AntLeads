@@ -31,7 +31,6 @@ export enum LeadStage {
   PROPOSAL = 'proposal',
   NEGOTIATION = 'negotiation',
   WON = 'won',
-  LOST = 'lost',
   ARCHIVED = 'archived',
 }
 

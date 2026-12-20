@@ -46,7 +46,7 @@ async def get_funnel(
         LeadStage.PROPOSAL,
         LeadStage.NEGOTIATION,
         LeadStage.WON,
-        LeadStage.LOST,
+        LeadStage.ARCHIVED,
     ]
 
     total_leads = sum(count for count, _ in stage_data.values())
