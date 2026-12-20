@@ -4,11 +4,13 @@ import { Plus, Shield, User as UserIcon, AlertCircle, KeyRound } from 'lucide-re
 import { adminApi, authApi } from '../services/api'
 import type { User } from '../types'
 import Modal from '../components/Modal'
+import ChangePasswordModal from '../components/ChangePasswordModal'
 
 export default function UsersPage() {
   const queryClient = useQueryClient()
   const [showCreate, setShowCreate] = useState(false)
   const [resetTarget, setResetTarget] = useState<User | null>(null)
+  const [showChangePassword, setShowChangePassword] = useState(false)
   const [error, setError] = useState('')
 
   const { data: currentUser } = useQuery<User>({
@@ -171,7 +173,7 @@ export default function UsersPage() {
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px', color: '#6b7280' }}>
-                        {user.created_at ? new Date(user.created_at + 'Z').toLocaleDateString('pt-BR') : '-'}
+                        {user.created_at ? new Date(user.created_at + 'Z').toLocaleDateString('en-US') : '-'}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
                         <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -179,10 +181,12 @@ export default function UsersPage() {
                             type="button"
                             className="btn btn-secondary"
                             style={{ padding: '6px 10px', fontSize: '13px' }}
-                            onClick={() => setResetTarget(user)}
+                            onClick={() =>
+                              isSelf ? setShowChangePassword(true) : setResetTarget(user)
+                            }
                           >
                             <KeyRound size={14} style={{ marginRight: '4px' }} />
-                            Password
+                            {isSelf ? 'Password' : 'Reset password'}
                           </button>
                           <button
                             type="button"
@@ -243,6 +247,10 @@ export default function UsersPage() {
             invalidate()
           }}
         />
+      )}
+
+      {showChangePassword && (
+        <ChangePasswordModal onClose={() => setShowChangePassword(false)} />
       )}
     </div>
   )
@@ -332,10 +340,10 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancelar
+            Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Criando...' : 'Criar'}
+            {createMutation.isPending ? 'Creating...' : 'Create'}
           </button>
         </div>
       </form>
@@ -353,6 +361,7 @@ function ResetPasswordModal({
   onDone: () => void
 }) {
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
 
   const resetMutation = useMutation({
@@ -371,6 +380,10 @@ function ResetPasswordModal({
     setError('')
     if (password.length < 8) {
       setError('Password must be at least 8 characters')
+      return
+    }
+    if (password !== confirmPassword) {
+      setError('Password confirmation does not match')
       return
     }
     resetMutation.mutate()
@@ -394,6 +407,19 @@ function ResetPasswordModal({
           <p className="form-hint">At least 8 characters</p>
         </div>
 
+        <div className="form-group">
+          <label className="form-label" htmlFor="confirm-reset-password">
+            Confirm new password
+          </label>
+          <input
+            id="confirm-reset-password"
+            type="password"
+            value={confirmPassword}
+            onChange={(e) => setConfirmPassword(e.target.value)}
+            autoComplete="new-password"
+          />
+        </div>
+
         {error && (
           <div className="form-error" style={{ marginBottom: '12px' }}>
             <AlertCircle className="form-error-icon" size={16} />
@@ -403,7 +429,7 @@ function ResetPasswordModal({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancelar
+            Cancel
           </button>
           <button type="submit" className="btn btn-primary" disabled={resetMutation.isPending}>
             {resetMutation.isPending ? 'Saving...' : 'Reset'}
