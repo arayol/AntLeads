@@ -17,6 +17,7 @@ class ContactInfo(BaseModel):
     website: Optional[str] = None
     address: Optional[str] = None
     city: Optional[str] = None
+    sector: Optional[str] = None
     country: Optional[str] = None
 
 
@@ -32,6 +33,7 @@ class LeadSource(str, Enum):
     IMPORT = "import"
     REFERRAL = "referral"
     DIRECT = "direct"
+    LINKEDIN = "linkedin"
     OTHER = "other"
 
 
@@ -45,6 +47,7 @@ class LeadStage(str, Enum):
     NEGOTIATION = "negotiation"
     WON = "won"
     LOST = "lost"
+    ARCHIVED = "archived"
 
 
 class LeadPriority(str, Enum):
@@ -54,6 +57,27 @@ class LeadPriority(str, Enum):
     MEDIUM = "medium"
     HIGH = "high"
     URGENT = "urgent"
+
+
+class InteractionType(str, Enum):
+    """Lead interaction type enumeration."""
+
+    CALL = "call"
+    EMAIL = "email"
+    WHATSAPP = "whatsapp"
+    LINKEDIN = "linkedin"
+    MEETING = "meeting"
+    NOTE = "note"
+
+
+class LeadInteraction(BaseModel):
+    """A registered interaction with a lead."""
+
+    id: Optional[UUID] = None
+    type: InteractionType
+    text: str
+    date: str
+    created_at: Optional[datetime] = None
 
 
 class Lead(BaseModel):
@@ -70,6 +94,9 @@ class Lead(BaseModel):
     product_interest: Optional[str] = None
     estimated_value: Optional[float] = None
     notes: Optional[str] = None
+    owner: Optional[str] = None
+    next_action_date: Optional[str] = None
+    interactions: list[LeadInteraction] = Field(default_factory=list)
 
     # Source tracking
     utm_source: Optional[str] = None

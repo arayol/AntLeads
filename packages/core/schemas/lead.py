@@ -5,7 +5,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from packages.core.models.lead import ContactInfo, LeadPriority, LeadSource, LeadStage
+from packages.core.models.lead import (
+    ContactInfo,
+    InteractionType,
+    LeadInteraction,
+    LeadPriority,
+    LeadSource,
+    LeadStage,
+)
 
 
 class LeadCreateRequest(BaseModel):
@@ -13,11 +20,15 @@ class LeadCreateRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=200)
     source: LeadSource
+    stage: Optional[LeadStage] = None
+    score: Optional[int] = Field(default=None, ge=0, le=100)
     contact_info: ContactInfo = Field(default_factory=ContactInfo)
     tags: list[str] = Field(default_factory=list)
     product_interest: Optional[str] = None
     estimated_value: Optional[float] = Field(default=None, ge=0)
     notes: Optional[str] = None
+    owner: Optional[str] = None
+    next_action_date: Optional[str] = None
 
     # Source tracking
     utm_source: Optional[str] = None
@@ -30,13 +41,17 @@ class LeadUpdateRequest(BaseModel):
     """Request schema for updating a lead."""
 
     name: Optional[str] = Field(None, min_length=1, max_length=200)
+    source: Optional[LeadSource] = None
     stage: Optional[LeadStage] = None
     priority: Optional[LeadPriority] = None
+    score: Optional[int] = Field(None, ge=0, le=100)
     contact_info: Optional[ContactInfo] = None
     tags: Optional[list[str]] = None
     product_interest: Optional[str] = None
     estimated_value: Optional[float] = Field(None, ge=0)
     notes: Optional[str] = None
+    owner: Optional[str] = None
+    next_action_date: Optional[str] = None
     assigned_to: Optional[UUID] = None
 
 
@@ -54,6 +69,9 @@ class LeadResponse(BaseModel):
     product_interest: Optional[str]
     estimated_value: Optional[float]
     notes: Optional[str]
+    owner: Optional[str] = None
+    next_action_date: Optional[str] = None
+    interactions: list[LeadInteraction] = Field(default_factory=list)
     utm_source: Optional[str]
     utm_medium: Optional[str]
     utm_campaign: Optional[str]
@@ -63,6 +81,14 @@ class LeadResponse(BaseModel):
     updated_at: datetime
     contacted_at: Optional[datetime]
     closed_at: Optional[datetime]
+
+
+class InteractionCreateRequest(BaseModel):
+    """Request schema for adding an interaction to a lead."""
+
+    type: InteractionType
+    text: str = Field(..., min_length=1, max_length=4000)
+    date: Optional[str] = None
 
 
 class LeadListResponse(BaseModel):

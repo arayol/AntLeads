@@ -31,6 +31,8 @@ class LeadORM(Base):
     product_interest = Column(String(200), nullable=True)
     estimated_value = Column(Float, nullable=True)
     notes = Column(Text, nullable=True)
+    owner = Column(String(120), nullable=True)
+    next_action_date = Column(String(10), nullable=True)
 
     # Source tracking
     utm_source = Column(String(100), nullable=True, index=True)
@@ -49,6 +51,28 @@ class LeadORM(Base):
 
     # Relationships
     tasks = relationship("TaskORM", back_populates="lead", cascade="all, delete-orphan")
+    interactions = relationship(
+        "InteractionORM",
+        back_populates="lead",
+        cascade="all, delete-orphan",
+        lazy="selectin",
+        order_by="InteractionORM.created_at",
+    )
+
+
+class InteractionORM(Base):
+    """Interaction registered with a lead."""
+
+    __tablename__ = "lead_interactions"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    lead_id = Column(PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    type = Column(String(20), nullable=False)
+    text = Column(Text, nullable=False)
+    date = Column(String(10), nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    lead = relationship("LeadORM", back_populates="interactions")
 
 
 class TaskORM(Base):

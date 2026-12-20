@@ -1,381 +1,1282 @@
-import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { leadsApi } from '../services/api'
-import { Plus, Search } from 'lucide-react'
 import { useTranslation } from '../i18n'
-import type { Lead, LeadStage, LeadSource, ContactInfo } from '../types'
+import {
+  INTERACTION_TYPES,
+  INITIAL_STAGES,
+  LEAD_RESPONSIBLES,
+  LEAD_SOURCES,
+  LEAD_STAGES,
+  formatBRL,
+  formatDateBR,
+  isOpenLead,
+  isValidEmail,
+  parseMoneyBR,
+  todayISO,
+  type LeadViewMode,
+  type SortKey,
+} from '../data/leads'
+import type { InteractionType, Lead } from '../types'
+import '../leads.css'
+
+interface LeadsResponse {
+  leads: Lead[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+type SortState = { key: SortKey | null; dir: 1 | -1 }
+
+const stageColorVar = (stage: string): string => {
+  const match = LEAD_STAGES.find((item) => item.value === stage)
+  return match ? `var(${match.colorVar})` : 'var(--lf-faint)'
+}
 
 export default function LeadsPage() {
-  const { t } = useTranslation()
-  const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
-  const [stageFilter, setStageFilter] = useState<LeadStage | ''>('')
-  const [showModal, setShowModal] = useState(false)
-
+  const { t, locale } = useTranslation()
   const queryClient = useQueryClient()
+  const [view, setView] = useState<LeadViewMode>('kanban')
+  const [search, setSearch] = useState('')
+  const [ownerFilter, setOwnerFilter] = useState('all')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null)
+  const [sort, setSort] = useState<SortState>({ key: null, dir: 1 })
+  const [showNew, setShowNew] = useState(false)
+  const [toast, setToast] = useState('')
+  const toastTimer = useRef<number | null>(null)
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['leads', { page, search, stage: stageFilter }],
-    queryFn: () =>
-      leadsApi.getAll({
-        page,
-        page_size: 20,
-        search: search || undefined,
-        stage: stageFilter || undefined,
-      }),
-  })
+  const notify = (message: string) => {
+    setToast(message)
+    if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    toastTimer.current = window.setTimeout(() => setToast(''), 2500)
+  }
 
-  const createMutation = useMutation({
-    mutationFn: leadsApi.create,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['leads'] })
-      setShowModal(false)
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current) window.clearTimeout(toastTimer.current)
+    }
+  }, [])
+
+  const { data, isLoading } = useQuery<LeadsResponse>({
+    queryKey: ['leads', 'all'],
+    queryFn: async () => {
+      const response = await leadsApi.getAll({ page: 1, page_size: 500 })
+      return response as LeadsResponse
     },
   })
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const formData = new FormData(e.currentTarget)
+  const leads = data?.leads ?? []
 
-    const contactInfo: ContactInfo = {
-      email: formData.get('email') as string || undefined,
-      phone: formData.get('phone') as string || undefined,
-      company: formData.get('company') as string || undefined,
-      title: formData.get('title') as string || undefined,
+  const setLeads = (updater: (current: Lead[]) => Lead[]) => {
+    queryClient.setQueryData<LeadsResponse>(['leads', 'all'], (old) =>
+      old ? { ...old, leads: updater(old.leads) } : old
+    )
+  }
+
+  const invalidateLeads = () => {
+    queryClient.invalidateQueries({ queryKey: ['leads', 'all'] })
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+  }
+
+  const updateLeadRequest = async (id: string, updates: Partial<Lead>) => {
+    const updated = (await leadsApi.update(id, updates)) as Lead
+    setLeads((current) => current.map((lead) => (lead.id === id ? updated : lead)))
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    return updated
+  }
+
+  const moveLead = async (leadId: string, stage: string) => {
+    const lead = leads.find((item) => item.id === leadId)
+    if (!lead || lead.stage === stage) return
+    setLeads((current) =>
+      current.map((item) => (item.id === leadId ? { ...item, stage: stage as Lead['stage'] } : item))
+    )
+    try {
+      const updated = (await leadsApi.update(leadId, { stage: stage as Lead['stage'] })) as Lead
+      setLeads((current) => current.map((item) => (item.id === leadId ? updated : item)))
+      queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+      notify(t('{{name}} moved to {{stage}}', { name: lead.name, stage: t(stage) }))
+    } catch {
+      invalidateLeads()
+      notify(t('Could not update lead'))
     }
+  }
 
-    const leadData = {
-      name: formData.get('name') as string,
-      source: formData.get('source') as LeadSource,
-      contact_info: contactInfo,
-      product_interest: formData.get('product_interest') as string || undefined,
-      estimated_value: formData.get('estimated_value')
-        ? parseFloat(formData.get('estimated_value') as string)
-        : undefined,
-      notes: formData.get('notes') as string || undefined,
+  const changeStage = async (lead: Lead, stage: string) => {
+    if (lead.stage === stage) return
+    setLeads((current) =>
+      current.map((item) => (item.id === lead.id ? { ...item, stage: stage as Lead['stage'] } : item))
+    )
+    try {
+      await updateLeadRequest(lead.id, { stage: stage as Lead['stage'] })
+      notify(t('Stage: {{stage}}', { stage: t(stage) }))
+    } catch {
+      invalidateLeads()
+      notify(t('Could not update lead'))
     }
+  }
 
-    createMutation.mutate(leadData)
+  const createLead = async (payload: Partial<Lead>) => {
+    const created = (await leadsApi.create(payload)) as Lead
+    setLeads((current) => [created, ...current])
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    return created
+  }
+
+  const saveLead = async (id: string, updates: Partial<Lead>) => {
+    await updateLeadRequest(id, updates)
+    setOpenId(null)
+    notify(t('Changes saved'))
+  }
+
+  const deleteLead = async (id: string) => {
+    await leadsApi.delete(id)
+    setLeads((current) => current.filter((lead) => lead.id !== id))
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    setOpenId(null)
+    notify(t('Lead deleted'))
+  }
+
+  const addInteraction = async (id: string, payload: { type: InteractionType; text: string }) => {
+    const interaction = await leadsApi.addInteraction(id, payload)
+    setLeads((current) =>
+      current.map((lead) =>
+        lead.id === id
+          ? { ...lead, interactions: [...(lead.interactions ?? []), interaction] }
+          : lead
+      )
+    )
+    notify(t('Interaction logged'))
+  }
+
+  const ownerNames = useMemo(() => {
+    const set = new Set<string>(LEAD_RESPONSIBLES)
+    leads.forEach((lead) => {
+      if (lead.owner) set.add(lead.owner)
+    })
+    return Array.from(set)
+  }, [leads])
+
+  const filteredLeads = useMemo(() => {
+    const query = search.trim().toLowerCase()
+    return leads.filter((lead) => {
+      const matchesOwner = ownerFilter === 'all' || lead.owner === ownerFilter
+      if (!matchesOwner) return false
+      if (!query) return true
+      return [lead.name, lead.contact_info?.company, lead.contact_info?.email].some((value) =>
+        (value ?? '').toLowerCase().includes(query)
+      )
+    })
+  }, [leads, search, ownerFilter])
+
+  const sortedLeads = useMemo(() => {
+    if (!sort.key) return filteredLeads
+    const key = sort.key
+    const getValue = (lead: Lead): string | number => {
+      if (key === 'name') return lead.name
+      if (key === 'company') return lead.contact_info?.company ?? ''
+      if (key === 'score') return lead.score
+      return lead.estimated_value ?? 0
+    }
+    return [...filteredLeads].sort((a, b) => {
+      const x = getValue(a)
+      const y = getValue(b)
+      const result =
+        typeof x === 'string' && typeof y === 'string'
+          ? x.localeCompare(y, locale)
+          : Number(x) - Number(y)
+      return result * sort.dir
+    })
+  }, [filteredLeads, sort, locale])
+
+  const openLeads = leads.filter((lead) => isOpenLead(lead.stage))
+  const pipeline = openLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0), 0)
+  const weighted = Math.round(
+    openLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0) * (lead.score / 100), 0)
+  )
+  const today = todayISO()
+  const lateCount = openLeads.filter(
+    (lead) => lead.next_action_date && lead.next_action_date < today
+  ).length
+  const hasFilters = Boolean(search.trim()) || ownerFilter !== 'all'
+  const activeLead = openId ? leads.find((lead) => lead.id === openId) ?? null : null
+
+  const handleSort = (key: SortKey) => {
+    setSort((current) => {
+      if (current.key === key) return { key, dir: current.dir === 1 ? -1 : 1 }
+      return { key, dir: key === 'score' || key === 'value' ? -1 : 1 }
+    })
   }
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">{t('Leads')}</h1>
-        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-          <Plus size={18} />
-          {t('Add Lead')}
-        </button>
-      </div>
-
-      {/* Filters */}
-      <div className="card mb-6">
-        <div className="flex gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
-            <input
-              type="text"
-              placeholder={t('Search leads...')}
-              className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+    <div className="lf-page">
+      <div className="lf-wrap">
+        <header className="lf-top">
+          <div>
+            <h1 className="lf-title">{t('Lead funnel')}</h1>
+            <div className="lf-sub">
+              {t('{{count}} leads, {{open}} open', {
+                count: leads.length,
+                open: openLeads.length,
+              })}
+            </div>
           </div>
-          <select
-            className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={stageFilter}
-            onChange={(e) => setStageFilter(e.target.value as LeadStage | '')}
-          >
-            <option value="">{t('All Stages')}</option>
-            <option value="new">{t('new')}</option>
-            <option value="contacted">{t('contacted')}</option>
-            <option value="qualified">{t('qualified')}</option>
-            <option value="proposal">{t('proposal')}</option>
-            <option value="negotiation">{t('negotiation')}</option>
-            <option value="won">{t('won')}</option>
-            <option value="lost">{t('lost')}</option>
-          </select>
-        </div>
-      </div>
+          <div className="lf-tools">
+            <input
+              type="search"
+              className="lf-search"
+              placeholder={t('Search lead or company')}
+              aria-label={t('Search')}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            <select
+              className="lf-select"
+              aria-label={t('Filter by owner')}
+              value={ownerFilter}
+              onChange={(event) => setOwnerFilter(event.target.value)}
+            >
+              <option value="all">{t('All owners')}</option>
+              {ownerNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+            <div className="lf-seg" role="group" aria-label={t('View mode')}>
+              <button
+                type="button"
+                aria-pressed={view === 'kanban'}
+                onClick={() => setView('kanban')}
+              >
+                {t('Kanban')}
+              </button>
+              <button
+                type="button"
+                aria-pressed={view === 'list'}
+                onClick={() => setView('list')}
+              >
+                {t('List')}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="lf-btn lf-primary"
+              onClick={() => setShowNew(true)}
+            >
+              {t('+ New lead')}
+            </button>
+          </div>
+        </header>
 
-      {/* Leads Table */}
-      <div className="card">
-        {isLoading ? (
-          <div className="text-center py-12 text-gray-500">{t('Loading...')}</div>
-        ) : (
-          <>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 border-b border-gray-200">
+        <div className="lf-summary">
+          <span>
+            {t('Pipeline:')} <b>{formatBRL(pipeline)}</b>
+          </span>
+          <span>
+            {t('Weighted by score:')} <b>{formatBRL(weighted)}</b>
+          </span>
+          <span>
+            {t('Overdue actions:')}{' '}
+            <b className={lateCount > 0 ? 'lf-warn' : undefined}>{lateCount}</b>
+          </span>
+        </div>
+
+        <main aria-busy={isLoading}>
+          {isLoading ? (
+            <LeadsSkeleton view={view} />
+          ) : leads.length === 0 ? (
+            <div className="lf-empty-state">
+              <h2>{t('Your funnel is empty')}</h2>
+              <p>{t('Use "+ New lead" to get started')}</p>
+            </div>
+          ) : view === 'kanban' ? (
+            filteredLeads.length === 0 ? (
+              <div className="lf-empty-state">
+                <p>{t('No leads match these filters')}</p>
+              </div>
+            ) : (
+              <div className="lf-board">
+                {LEAD_STAGES.map((stage) => {
+                  const items = filteredLeads.filter((lead) => lead.stage === stage.value)
+                  const sum = items.reduce((total, lead) => total + (lead.estimated_value ?? 0), 0)
+                  return (
+                    <section
+                      key={stage.value}
+                      className={`lf-col${dragOverStage === stage.value ? ' over' : ''}`}
+                      aria-label={t(stage.value)}
+                      onDragOver={(event) => {
+                        event.preventDefault()
+                        if (draggingId) setDragOverStage(stage.value)
+                      }}
+                      onDragLeave={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                          setDragOverStage(null)
+                        }
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault()
+                        const id = event.dataTransfer.getData('text/plain') || draggingId
+                        setDragOverStage(null)
+                        setDraggingId(null)
+                        if (id) void moveLead(id, stage.value)
+                      }}
+                    >
+                      <div className="lf-col-h">
+                        <h2>
+                          <span
+                            className="lf-dot"
+                            style={{ background: `var(${stage.colorVar})` }}
+                          />
+                          {t(stage.value)}
+                        </h2>
+                        <span className="lf-n">{items.length}</span>
+                      </div>
+                      <div className="lf-col-sum">{formatBRL(sum)}</div>
+                      {items.length ? (
+                        items.map((lead) => {
+                          const late =
+                            Boolean(lead.next_action_date) &&
+                            (lead.next_action_date as string) < today &&
+                            isOpenLead(lead.stage)
+                          const company = lead.contact_info?.company ?? ''
+                          const city = lead.contact_info?.city ?? ''
+                          return (
+                            <div
+                              key={lead.id}
+                              className={`lf-card${draggingId === lead.id ? ' dragging' : ''}`}
+                              draggable
+                              tabIndex={0}
+                              role="button"
+                              aria-label={`${lead.name}, ${company}`}
+                              onClick={() => setOpenId(lead.id)}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault()
+                                  setOpenId(lead.id)
+                                }
+                              }}
+                              onDragStart={(event) => {
+                                setDraggingId(lead.id)
+                                event.dataTransfer.setData('text/plain', lead.id)
+                              }}
+                              onDragEnd={() => {
+                                setDraggingId(null)
+                                setDragOverStage(null)
+                              }}
+                            >
+                              <div className="lf-row">
+                                <span className="lf-t">{lead.name}</span>
+                                <span
+                                  className={`lf-pts${lead.score >= 75 ? ' hi' : ''}`}
+                                  title={t('Score for fit')}
+                                >
+                                  {lead.score}
+                                </span>
+                              </div>
+                              <div className="lf-c">
+                                {[company, city].filter(Boolean).join(' · ')}
+                              </div>
+                              <div className="lf-row">
+                                <span className="lf-val">{formatBRL(lead.estimated_value)}</span>
+                                <span className={`lf-next${late ? ' late' : ''}`}>
+                                  {late ? `${t('Overdue')} · ` : ''}
+                                  {lead.next_action_date
+                                    ? formatDateBR(lead.next_action_date)
+                                    : t('No action')}
+                                </span>
+                              </div>
+                              <div className="lf-c">{lead.owner || t('Unassigned')}</div>
+                            </div>
+                          )
+                        })
+                      ) : (
+                        <div className="lf-empty-col">{t('Drag a lead here')}</div>
+                      )}
+                    </section>
+                  )
+                })}
+              </div>
+            )
+          ) : (
+            <div className="lf-tbl">
+              <table className="lf-table">
+                <thead>
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Name')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Company')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Source')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Stage')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Score')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Value')}
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      {t('Tags')}
-                    </th>
+                    <SortableHeader
+                      label={t('Name and role')}
+                      sortKey="name"
+                      sort={sort}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t('Company')}
+                      sortKey="company"
+                      sort={sort}
+                      onSort={handleSort}
+                    />
+                    <th>{t('Source')}</th>
+                    <SortableHeader
+                      label={t('Score')}
+                      sortKey="score"
+                      sort={sort}
+                      onSort={handleSort}
+                    />
+                    <SortableHeader
+                      label={t('Value')}
+                      sortKey="value"
+                      sort={sort}
+                      onSort={handleSort}
+                      numeric
+                    />
+                    <th>{t('Stage')}</th>
+                    <th>{t('Tags')}</th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {data?.leads.map((lead: Lead) => (
-                    <tr key={lead.id} className="hover:bg-gray-50">
-                      <td className="px-4 py-3">
-                        <div>
-                          <div className="font-medium text-gray-900">{lead.name}</div>
-                          <div className="text-sm text-gray-500">{lead.contact_info.email}</div>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-gray-900">
-                        {lead.contact_info.company || '-'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="text-sm text-gray-600 capitalize">
-                          {t(lead.source)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`badge badge-${getStageColor(lead.stage)}`}>
-                          {t(lead.stage)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 bg-gray-200 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${getScoreColor(lead.score)}`}
-                              style={{ width: `${lead.score}%` }}
-                            />
-                          </div>
-                          <span className="text-sm font-medium text-gray-700">{lead.score}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 text-sm font-medium text-gray-900">
-                        {lead.estimated_value
-                          ? `$${lead.estimated_value.toLocaleString()}`
-                          : '-'}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          {lead.tags.slice(0, 2).map((tag) => (
-                            <span key={tag} className="badge badge-gray text-xs">
-                              {tag}
-                            </span>
-                          ))}
-                          {lead.tags.length > 2 && (
-                            <span className="badge badge-gray text-xs">+{lead.tags.length - 2}</span>
-                          )}
-                        </div>
+                <tbody>
+                  {sortedLeads.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="lf-vazio">
+                        {hasFilters ? t('No leads match these filters') : t('No leads found.')}
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    sortedLeads.map((lead) => {
+                      const stageLabel = t(lead.stage)
+                      return (
+                        <tr
+                          key={lead.id}
+                          tabIndex={0}
+                          onClick={() => setOpenId(lead.id)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              setOpenId(lead.id)
+                            }
+                          }}
+                        >
+                          <td>
+                            <b>{lead.name}</b>
+                            <div className="lf-cargo">{lead.contact_info?.title ?? ''}</div>
+                          </td>
+                          <td>{lead.contact_info?.company ?? ''}</td>
+                          <td>{t(lead.source)}</td>
+                          <td>
+                            <span className={`lf-pts${lead.score >= 75 ? ' hi' : ''}`}>
+                              {lead.score}
+                            </span>
+                          </td>
+                          <td className="lf-num">{formatBRL(lead.estimated_value)}</td>
+                          <td>
+                            <span
+                              className="lf-stage"
+                              style={{
+                                background: stageColorVar(lead.stage),
+                                color: 'var(--lf-bg)',
+                              }}
+                            >
+                              {stageLabel}
+                            </span>
+                          </td>
+                          <td>
+                            <div className="lf-tags">
+                              {(lead.tags ?? []).map((tag) => (
+                                <span className="lf-tag" key={tag}>
+                                  {tag}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
-
-            {/* Pagination */}
-            {data && data.total_pages > 1 && (
-              <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 mt-4">
-                <div className="text-sm text-gray-700">
-                  {t('Showing {{from}} to {{to}} of {{total}} leads', { from: (page - 1) * 20 + 1, to: Math.min(page * 20, data.total), total: data.total })}
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    className="btn btn-secondary"
-                    disabled={page === 1}
-                    onClick={() => setPage(page - 1)}
-                  >
-                    {t('Previous')}
-                  </button>
-                  <button
-                    className="btn btn-secondary"
-                    disabled={page === data.total_pages}
-                    onClick={() => setPage(page + 1)}
-                  >
-                    {t('Next')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
+          )}
+        </main>
       </div>
 
-      {/* Add Lead Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style={{ zIndex: 1000 }}>
-          <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <h2 className="text-xl font-semibold text-gray-900">{t('Add New Lead')}</h2>
-              <button
-                onClick={() => setShowModal(false)}
-                className="modal-close-icon"
-                aria-label={t('Close modal')}
-              >
-                ×
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6">
-              <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      {t('Name')} <span className="text-red-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      name="name"
-                      required
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">
-                      {t('Source')} <span className="text-red-500">*</span>
-                    </label>
-                    <select
-                      name="source"
-                      required
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="web_form">{t('web_form')}</option>
-                      <option value="landing_page">{t('landing_page')}</option>
-                      <option value="google_ads">{t('google_ads')}</option>
-                      <option value="meta_ads">{t('meta_ads')}</option>
-                      <option value="tiktok_ads">{t('tiktok_ads')}</option>
-                      <option value="event">{t('event')}</option>
-                      <option value="referral">{t('referral')}</option>
-                      <option value="direct">{t('direct')}</option>
-                      <option value="import">{t('import')}</option>
-                      <option value="other">{t('other')}</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Email')}</label>
-                    <input
-                      type="email"
-                      name="email"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Phone')}</label>
-                    <input
-                      type="tel"
-                      name="phone"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Company')}</label>
-                    <input
-                      type="text"
-                      name="company"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Title')}</label>
-                    <input
-                      type="text"
-                      name="title"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Product Interest')}</label>
-                    <input
-                      type="text"
-                      name="product_interest"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Estimated Value ($)')}</label>
-                    <input
-                      type="number"
-                      name="estimated_value"
-                      min="0"
-                      step="0.01"
-                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('Notes')}</label>
-                  <textarea
-                    name="notes"
-                    rows={3}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 mt-6">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="btn btn-secondary"
-                >
-                  {t('Cancel')}
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={createMutation.isPending}
-                >
-                  {createMutation.isPending ? t('Creating...') : t('Create Lead')}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {activeLead && (
+        <LeadDrawer
+          key={activeLead.id}
+          lead={activeLead}
+          responsibles={ownerNames}
+          onClose={() => setOpenId(null)}
+          onSave={saveLead}
+          onDelete={deleteLead}
+          onChangeStage={changeStage}
+          onAddInteraction={addInteraction}
+          notify={notify}
+        />
       )}
+
+      {showNew && (
+        <NewLeadModal
+          onClose={() => setShowNew(false)}
+          onCreate={createLead}
+          responsibles={ownerNames}
+          notify={notify}
+        />
+      )}
+
+      <div className="lf-toast" role="status" aria-live="polite">
+        {toast}
+      </div>
     </div>
   )
 }
 
-function getStageColor(stage: string): string {
-  const colors: Record<string, string> = {
-    new: 'info',
-    contacted: 'info',
-    qualified: 'success',
-    proposal: 'warning',
-    negotiation: 'warning',
-    won: 'success',
-    lost: 'danger',
-  }
-  return colors[stage] || 'gray'
+function SortableHeader({
+  label,
+  sortKey,
+  sort,
+  onSort,
+  numeric = false,
+}: {
+  label: string
+  sortKey: SortKey
+  sort: SortState
+  onSort: (key: SortKey) => void
+  numeric?: boolean
+}) {
+  const active = sort.key === sortKey
+  const direction = active ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'
+  const arrow = active ? (sort.dir === 1 ? '↑' : '↓') : '↕'
+  return (
+    <th
+      className={numeric ? 'lf-num' : undefined}
+      aria-sort={direction as 'ascending' | 'descending' | 'none'}
+    >
+      <button type="button" className="lf-ord" onClick={() => onSort(sortKey)}>
+        {label} <span className="lf-arr">{arrow}</span>
+      </button>
+    </th>
+  )
 }
 
-function getScoreColor(score: number): string {
-  if (score >= 75) return 'bg-green-500'
-  if (score >= 50) return 'bg-yellow-500'
-  if (score >= 25) return 'bg-orange-500'
-  return 'bg-red-500'
+function LeadsSkeleton({ view }: { view: LeadViewMode }) {
+  const { t } = useTranslation()
+  if (view === 'kanban') {
+    return (
+      <div className="lf-board" aria-hidden="true">
+        {LEAD_STAGES.map((stage) => (
+          <div className="lf-col" key={stage.value}>
+            <div className="lf-col-h">
+              <span className="lf-skel" style={{ width: 90, height: 14 }} />
+              <span className="lf-skel" style={{ width: 20, height: 14 }} />
+            </div>
+            <span className="lf-skel" style={{ width: 64, height: 12 }} />
+            {[0, 1].map((item) => (
+              <div className="lf-card" key={item}>
+                <span className="lf-skel" style={{ width: '70%', height: 14 }} />
+                <span className="lf-skel" style={{ width: '50%', height: 11 }} />
+                <span className="lf-skel" style={{ width: '85%', height: 11 }} />
+              </div>
+            ))}
+          </div>
+        ))}
+        <span className="sr-only">{t('Loading...')}</span>
+      </div>
+    )
+  }
+  return (
+    <div className="lf-tbl" aria-hidden="true">
+      <div className="lf-skel-table">
+        <div className="lf-skel-row lf-skel-head">
+          {Array.from({ length: 7 }).map((_, index) => (
+            <span className="lf-skel" key={index} style={{ height: 12 }} />
+          ))}
+        </div>
+        {Array.from({ length: 5 }).map((_, row) => (
+          <div className="lf-skel-row" key={row}>
+            {Array.from({ length: 7 }).map((_, index) => (
+              <span className="lf-skel" key={index} style={{ height: 14 }} />
+            ))}
+          </div>
+        ))}
+      </div>
+      <span className="sr-only">{t('Loading...')}</span>
+    </div>
+  )
+}
+
+function useFocusTrap(
+  active: boolean,
+  containerRef: RefObject<HTMLElement | null>,
+  initialFocusRef: RefObject<HTMLElement | null>,
+  onClose: () => void
+) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  useEffect(() => {
+    if (!active) return
+    const container = containerRef.current
+    if (!container) return
+    const previous = document.activeElement as HTMLElement | null
+    const initial =
+      initialFocusRef.current ??
+      container.querySelector<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    initial?.focus()
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        onCloseRef.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const focusables = Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((element) => element.offsetParent !== null)
+      if (!focusables.length) return
+      const first = focusables[0]
+      const last = focusables[focusables.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      }
+    }
+
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('keydown', onKeyDown)
+      previous?.focus?.()
+    }
+  }, [active, containerRef, initialFocusRef])
+}
+
+function LeadDrawer({
+  lead,
+  responsibles,
+  onClose,
+  onSave,
+  onDelete,
+  onChangeStage,
+  onAddInteraction,
+  notify,
+}: {
+  lead: Lead
+  responsibles: string[]
+  onClose: () => void
+  onSave: (id: string, updates: Partial<Lead>) => Promise<void>
+  onDelete: (id: string) => Promise<void>
+  onChangeStage: (lead: Lead, stage: string) => Promise<void>
+  onAddInteraction: (id: string, payload: { type: InteractionType; text: string }) => Promise<void>
+  notify: (message: string) => void
+}) {
+  const { t } = useTranslation()
+  const drawerRef = useRef<HTMLElement>(null)
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+  const interactionInputRef = useRef<HTMLInputElement>(null)
+  const [nextAction, setNextAction] = useState(lead.next_action_date ?? '')
+  const [owner, setOwner] = useState(lead.owner ?? responsibles[0] ?? '')
+  const [value, setValue] = useState(
+    lead.estimated_value ? String(lead.estimated_value) : ''
+  )
+  const [score, setScore] = useState(String(lead.score))
+  const [email, setEmail] = useState(lead.contact_info?.email ?? '')
+  const [phone, setPhone] = useState(lead.contact_info?.phone ?? '')
+  const [sector, setSector] = useState(lead.contact_info?.sector ?? '')
+  const [city, setCity] = useState(lead.contact_info?.city ?? '')
+  const [notes, setNotes] = useState(lead.notes ?? '')
+  const [emailError, setEmailError] = useState('')
+  const [interactionType, setInteractionType] = useState<InteractionType>('call')
+  const [interactionText, setInteractionText] = useState('')
+  const [interactionInvalid, setInteractionInvalid] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [savingInteraction, setSavingInteraction] = useState(false)
+
+  useFocusTrap(true, drawerRef, closeButtonRef, onClose)
+
+  const interactions = [...(lead.interactions ?? [])].sort((a, b) => {
+    const aKey = `${a.date}T${a.created_at ?? ''}`
+    const bKey = `${b.date}T${b.created_at ?? ''}`
+    return bKey.localeCompare(aKey)
+  })
+
+  const handleSave = async () => {
+    const trimmedEmail = email.trim()
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      setEmailError(t('Enter a valid email address.'))
+      return
+    }
+    setEmailError('')
+
+    const parsedScore = parseInt(score, 10)
+    if (Number.isNaN(parsedScore) || parsedScore < 0 || parsedScore > 100) {
+      notify(t('Score must be between 0 and 100'))
+      return
+    }
+
+    setSaving(true)
+    try {
+      await onSave(lead.id, {
+        next_action_date: nextAction || null,
+        owner: owner || null,
+        estimated_value: parseMoneyBR(value),
+        score: parsedScore,
+        contact_info: {
+          ...lead.contact_info,
+          email: trimmedEmail,
+          phone: phone.trim(),
+          sector: sector.trim(),
+          city: city.trim(),
+        },
+        notes,
+      })
+    } catch {
+      notify(t('Could not update lead'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleDelete = async () => {
+    if (!confirmDelete) {
+      setConfirmDelete(true)
+      return
+    }
+    setDeleting(true)
+    try {
+      await onDelete(lead.id)
+    } catch {
+      notify(t('Could not delete lead'))
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const handleAddInteraction = async () => {
+    const text = interactionText.trim()
+    if (!text) {
+      setInteractionInvalid(true)
+      interactionInputRef.current?.focus()
+      return
+    }
+    setSavingInteraction(true)
+    try {
+      await onAddInteraction(lead.id, { type: interactionType, text })
+      setInteractionText('')
+      setInteractionInvalid(false)
+    } catch {
+      notify(t('Could not add interaction'))
+    } finally {
+      setSavingInteraction(false)
+    }
+  }
+
+  const titleId = `lf-lead-title-${lead.id}`
+
+  return (
+    <>
+      <div className="lf-scrim" onClick={onClose} />
+      <aside
+        className="lf-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        ref={drawerRef}
+      >
+        <div className="lf-dhead">
+          <div>
+            <h2 id={titleId}>{lead.name}</h2>
+            <div className="lf-sub">
+              {[lead.contact_info?.title, lead.contact_info?.company].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="lf-btn lf-ghost"
+            onClick={onClose}
+            ref={closeButtonRef}
+          >
+            {t('Close')}
+          </button>
+        </div>
+
+        <div className="lf-section lf-first-section">
+          <h3>{t('Stage')}</h3>
+          <div className="lf-stages" role="group" aria-label={t('Change stage')}>
+            {LEAD_STAGES.map((stage) => (
+              <button
+                key={stage.value}
+                type="button"
+                aria-pressed={lead.stage === stage.value}
+                onClick={() => void onChangeStage(lead, stage.value)}
+              >
+                {t(stage.value)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="lf-grid2 lf-drawer-grid">
+          <div>
+            <label htmlFor="d-prox">{t('Next action')}</label>
+            <input
+              id="d-prox"
+              type="date"
+              value={nextAction}
+              onChange={(event) => setNextAction(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="d-resp">{t('Responsible')}</label>
+            <select id="d-resp" value={owner} onChange={(event) => setOwner(event.target.value)}>
+              {responsibles.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="d-valor">{t('Value (R$)')}</label>
+            <input
+              id="d-valor"
+              inputMode="decimal"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="d-score">{t('Score (0 to 100)')}</label>
+            <input
+              id="d-score"
+              inputMode="numeric"
+              value={score}
+              onChange={(event) => setScore(event.target.value)}
+            />
+          </div>
+        </div>
+
+        <div className="lf-section">
+          <h3>{t('Contact')}</h3>
+          <div className="lf-grid2">
+            <div>
+              <label htmlFor="d-email">{t('Email')}</label>
+              <input
+                id="d-email"
+                type="email"
+                value={email}
+                aria-invalid={emailError ? true : undefined}
+                aria-describedby={emailError ? 'd-e-email' : undefined}
+                onChange={(event) => {
+                  setEmail(event.target.value)
+                  if (emailError) setEmailError('')
+                }}
+              />
+              <div className="lf-err" id="d-e-email">
+                {emailError}
+              </div>
+            </div>
+            <div>
+              <label htmlFor="d-tel">{t('Phone')}</label>
+              <input id="d-tel" value={phone} onChange={(event) => setPhone(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="d-setor">{t('Sector')}</label>
+              <input
+                id="d-setor"
+                value={sector}
+                onChange={(event) => setSector(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="d-cidade">{t('City')}</label>
+              <input id="d-cidade" value={city} onChange={(event) => setCity(event.target.value)} />
+            </div>
+          </div>
+        </div>
+
+        <div className="lf-section">
+          <h3>{t('Notes')}</h3>
+          <textarea id="d-notas" value={notes} onChange={(event) => setNotes(event.target.value)} />
+        </div>
+
+        <div className="lf-section">
+          <h3>{t('Interactions ({{count}})', { count: interactions.length })}</h3>
+          {interactions.length ? (
+            <div className="lf-timeline">
+              {interactions.map((interaction, index) => (
+                <div className="lf-evt" key={interaction.id ?? `${interaction.date}-${index}`}>
+                  <small>
+                    {formatDateBR(interaction.date)} · {t(interaction.type)}
+                  </small>
+                  <p>{interaction.text}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="lf-sub">{t('No interactions recorded.')}</div>
+          )}
+          <div className="lf-add">
+            <select
+              aria-label={t('Interaction type')}
+              value={interactionType}
+              onChange={(event) => setInteractionType(event.target.value as InteractionType)}
+            >
+              {INTERACTION_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {t(type)}
+                </option>
+              ))}
+            </select>
+            <input
+              ref={interactionInputRef}
+              type="text"
+              aria-label={t('Interaction text')}
+              placeholder={t('What happened during this contact')}
+              value={interactionText}
+              aria-invalid={interactionInvalid ? true : undefined}
+              onChange={(event) => {
+                setInteractionText(event.target.value)
+                if (interactionInvalid && event.target.value.trim()) setInteractionInvalid(false)
+              }}
+            />
+          </div>
+          <div className="lf-interaction-action">
+            <button
+              type="button"
+              className="lf-btn"
+              onClick={() => void handleAddInteraction()}
+              disabled={savingInteraction}
+            >
+              {t('Log interaction')}
+            </button>
+          </div>
+        </div>
+
+        <div className="lf-foot">
+          <button
+            type="button"
+            className="lf-btn lf-danger"
+            onClick={() => void handleDelete()}
+            disabled={deleting}
+          >
+            {confirmDelete ? t('Confirm deletion') : t('Delete lead')}
+          </button>
+          <button
+            type="button"
+            className="lf-btn lf-primary"
+            onClick={() => void handleSave()}
+            disabled={saving}
+          >
+            {saving ? t('Saving...') : t('Save changes')}
+          </button>
+        </div>
+      </aside>
+    </>
+  )
+}
+
+function NewLeadModal({
+  onClose,
+  onCreate,
+  responsibles,
+  notify,
+}: {
+  onClose: () => void
+  onCreate: (payload: Partial<Lead>) => Promise<Lead>
+  responsibles: string[]
+  notify: (message: string) => void
+}) {
+  const { t } = useTranslation()
+  const dialogRef = useRef<HTMLFormElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  const [name, setName] = useState('')
+  const [source, setSource] = useState<string>(LEAD_SOURCES[0])
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [company, setCompany] = useState('')
+  const [title, setTitle] = useState('')
+  const [stage, setStage] = useState<string>(INITIAL_STAGES[0].value)
+  const [owner, setOwner] = useState(responsibles[0] ?? '')
+  const [value, setValue] = useState('')
+  const [nextAction, setNextAction] = useState('')
+  const [tags, setTags] = useState('')
+  const [notes, setNotes] = useState('')
+  const [errors, setErrors] = useState<Record<string, string>>({})
+  const [submitting, setSubmitting] = useState(false)
+
+  useFocusTrap(true, dialogRef, nameRef, onClose)
+
+  const resetFields = () => {
+    setName('')
+    setEmail('')
+    setPhone('')
+    setCompany('')
+    setTitle('')
+    setValue('')
+    setNextAction('')
+    setTags('')
+    setNotes('')
+    setErrors({})
+    nameRef.current?.focus()
+  }
+
+  const validate = () => {
+    const nextErrors: Record<string, string> = {}
+    if (!name.trim()) nextErrors.name = t('Enter the lead name.')
+    if (!source) nextErrors.source = t('Select a source.')
+    const trimmedEmail = email.trim()
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      nextErrors.email = t('Use the format name@domain.com.')
+    }
+    const digits = phone.replace(/\D/g, '')
+    if (phone.trim() && (digits.length < 10 || digits.length > 11)) {
+      nextErrors.phone = t('Enter area code and number, with 10 or 11 digits.')
+    }
+    const trimmedValue = value.trim()
+    if (
+      trimmedValue &&
+      (/[^\d.,\s]/.test(trimmedValue) ||
+        Number.isNaN(parseFloat(trimmedValue.replace(/\./g, '').replace(',', '.'))))
+    ) {
+      nextErrors.value = t('Use numbers only, for example 12,500.00.')
+    }
+    setErrors(nextErrors)
+    const order = ['name', 'source', 'email', 'phone', 'value']
+    const firstInvalid = order.find((field) => nextErrors[field])
+    if (firstInvalid) {
+      document.getElementById(`f-${firstInvalid}`)?.focus()
+      return false
+    }
+    return true
+  }
+
+  const submit = async (mode: 'close' | 'another') => {
+    if (!validate()) return
+    setSubmitting(true)
+    try {
+      await onCreate({
+        name: name.trim(),
+        source: source as Lead['source'],
+        stage: stage as Lead['stage'],
+        score: 50,
+        contact_info: {
+          email: email.trim(),
+          phone: phone.trim(),
+          company: company.trim(),
+          title: title.trim(),
+        },
+        tags: tags
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean),
+        estimated_value: value.trim() ? parseMoneyBR(value) : 0,
+        next_action_date: nextAction || null,
+        owner: owner || null,
+        notes: notes.trim(),
+      })
+      setSubmitting(false)
+      if (mode === 'another') {
+        notify(t('Lead created. Fill in the next one.'))
+        resetFields()
+      } else {
+        notify(t('Lead created'))
+        onClose()
+      }
+    } catch {
+      setSubmitting(false)
+      notify(t('Could not create lead'))
+    }
+  }
+
+  const fieldProps = (field: string) => ({
+    'aria-invalid': errors[field] ? true : undefined,
+    'aria-describedby': errors[field] ? `e-${field}` : undefined,
+  })
+
+  return (
+    <div
+      className="lf-modal"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <form
+        className="lf-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="lf-new-title"
+        ref={dialogRef}
+        noValidate
+        onSubmit={(event) => {
+          event.preventDefault()
+          void submit('close')
+        }}
+      >
+        <h2 id="lf-new-title">{t('New lead')}</h2>
+        <div className="lf-fields">
+          <div>
+            <label htmlFor="f-name">
+              {t('Name')} <span className="lf-req">*</span>
+            </label>
+            <input
+              id="f-name"
+              ref={nameRef}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              {...fieldProps('name')}
+            />
+            <div className="lf-err" id="e-name">
+              {errors.name}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="f-source">
+              {t('Source')} <span className="lf-req">*</span>
+            </label>
+            <select
+              id="f-source"
+              value={source}
+              onChange={(event) => setSource(event.target.value)}
+              {...fieldProps('source')}
+            >
+              {LEAD_SOURCES.map((item) => (
+                <option key={item} value={item}>
+                  {t(item)}
+                </option>
+              ))}
+            </select>
+            <div className="lf-err" id="e-source">
+              {errors.source}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="f-email">{t('Email')}</label>
+            <input
+              id="f-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              {...fieldProps('email')}
+            />
+            <div className="lf-err" id="e-email">
+              {errors.email}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="f-phone">{t('Phone')}</label>
+            <input
+              id="f-phone"
+              type="tel"
+              placeholder="(11) 90000-0000"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              {...fieldProps('phone')}
+            />
+            <div className="lf-err" id="e-phone">
+              {errors.phone}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="f-company">{t('Company')}</label>
+            <input
+              id="f-company"
+              value={company}
+              onChange={(event) => setCompany(event.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="f-title">{t('Title')}</label>
+            <input id="f-title" value={title} onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          <div>
+            <label htmlFor="f-stage">{t('Initial stage')}</label>
+            <select id="f-stage" value={stage} onChange={(event) => setStage(event.target.value)}>
+              {INITIAL_STAGES.map((item) => (
+                <option key={item.value} value={item.value}>
+                  {t(item.value)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="f-owner">{t('Responsible')}</label>
+            <select id="f-owner" value={owner} onChange={(event) => setOwner(event.target.value)}>
+              {responsibles.map((person) => (
+                <option key={person} value={person}>
+                  {person}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="f-value">{t('Estimated value (R$)')}</label>
+            <input
+              id="f-value"
+              inputMode="decimal"
+              placeholder="0,00"
+              value={value}
+              onChange={(event) => setValue(event.target.value)}
+              {...fieldProps('value')}
+            />
+            <div className="lf-err" id="e-value">
+              {errors.value}
+            </div>
+          </div>
+          <div>
+            <label htmlFor="f-next">{t('Next action on')}</label>
+            <input
+              id="f-next"
+              type="date"
+              value={nextAction}
+              onChange={(event) => setNextAction(event.target.value)}
+            />
+          </div>
+          <div className="lf-full">
+            <label htmlFor="f-tags">{t('Tags')}</label>
+            <input
+              id="f-tags"
+              placeholder={t('e.g. Enterprise, Referral')}
+              value={tags}
+              onChange={(event) => setTags(event.target.value)}
+            />
+          </div>
+          <div className="lf-full">
+            <label htmlFor="f-notes">{t('Notes')}</label>
+            <textarea
+              id="f-notes"
+              value={notes}
+              onChange={(event) => setNotes(event.target.value)}
+            />
+          </div>
+        </div>
+        <div className="lf-actions">
+          <button type="button" className="lf-btn lf-ghost" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button
+            type="button"
+            className="lf-btn"
+            onClick={() => void submit('another')}
+            disabled={submitting}
+          >
+            {t('Save and create another')}
+          </button>
+          <button type="submit" className="lf-btn lf-primary" disabled={submitting}>
+            {submitting ? t('Saving...') : t('Save')}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
 }

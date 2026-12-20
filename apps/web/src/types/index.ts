@@ -20,6 +20,7 @@ export enum LeadSource {
   IMPORT = 'import',
   REFERRAL = 'referral',
   DIRECT = 'direct',
+  LINKEDIN = 'linkedin',
   OTHER = 'other',
 }
 
@@ -31,6 +32,7 @@ export enum LeadStage {
   NEGOTIATION = 'negotiation',
   WON = 'won',
   LOST = 'lost',
+  ARCHIVED = 'archived',
 }
 
 export enum LeadPriority {
@@ -54,6 +56,20 @@ export interface ContactInfo {
   company?: string
   title?: string
   website?: string
+  address?: string
+  city?: string
+  sector?: string
+  country?: string
+}
+
+export type InteractionType = 'call' | 'email' | 'whatsapp' | 'linkedin' | 'meeting' | 'note'
+
+export interface LeadInteraction {
+  id?: string
+  type: InteractionType
+  text: string
+  date: string
+  created_at?: string
 }
 
 export interface Lead {
@@ -68,6 +84,9 @@ export interface Lead {
   product_interest?: string
   estimated_value?: number
   notes?: string
+  owner?: string | null
+  next_action_date?: string | null
+  interactions?: LeadInteraction[]
   utm_source?: string
   utm_medium?: string
   utm_campaign?: string

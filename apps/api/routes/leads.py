@@ -8,9 +8,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
-from apps.api.models import LeadORM
-from packages.core.models.lead import ContactInfo, Lead, LeadStage
+from apps.api.models import InteractionORM, LeadORM
+from packages.core.models.lead import ContactInfo, Lead, LeadInteraction, LeadStage
 from packages.core.schemas.lead import (
+    InteractionCreateRequest,
     LeadCreateRequest,
     LeadImportRequest,
     LeadImportResponse,
@@ -39,6 +40,18 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
         product_interest=lead_orm.product_interest,
         estimated_value=lead_orm.estimated_value,
         notes=lead_orm.notes,
+        owner=lead_orm.owner,
+        next_action_date=lead_orm.next_action_date,
+        interactions=[
+            LeadInteraction(
+                id=interaction.id,
+                type=interaction.type,
+                text=interaction.text,
+                date=interaction.date,
+                created_at=interaction.created_at,
+            )
+            for interaction in (lead_orm.interactions or [])
+        ],
         utm_source=lead_orm.utm_source,
         utm_medium=lead_orm.utm_medium,
         utm_campaign=lead_orm.utm_campaign,
@@ -77,19 +90,22 @@ async def create_lead(
     suggested_tags = auto_tag_lead(temp_lead)
     suggested_priority = suggest_lead_priority(temp_lead)
 
-    # Merge user tags with AI suggested tags
-    all_tags = list(set(request.tags + suggested_tags))
+    # Merge user tags with AI suggested tags (preserving order)
+    all_tags = list(dict.fromkeys([*request.tags, *suggested_tags]))
 
     lead_orm = LeadORM(
         name=request.name,
         source=request.source,
-        score=score,
+        stage=request.stage or LeadStage.NEW,
+        score=request.score if request.score is not None else score,
         priority=suggested_priority,
         contact_info=request.contact_info.model_dump(),
         tags=all_tags,
         product_interest=request.product_interest,
         estimated_value=request.estimated_value,
         notes=request.notes,
+        owner=request.owner,
+        next_action_date=request.next_action_date,
         utm_source=request.utm_source,
         utm_medium=request.utm_medium,
         utm_campaign=request.utm_campaign,
@@ -98,7 +114,8 @@ async def create_lead(
 
     db.add(lead_orm)
     await db.commit()
-    await db.refresh(lead_orm)
+    result = await db.execute(select(LeadORM).where(LeadORM.id == lead_orm.id))
+    lead_orm = result.scalar_one()
 
     lead = orm_to_pydantic(lead_orm)
     return LeadResponse(**lead.model_dump())
@@ -107,7 +124,7 @@ async def create_lead(
 @router.get("/", response_model=LeadListResponse)
 async def list_leads(
     page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
+    page_size: int = Query(20, ge=1, le=500),
     stage: Optional[LeadStage] = None,
     source: Optional[str] = None,
     search: Optional[str] = None,
@@ -185,8 +202,9 @@ async def update_lead(
     # Update fields
     update_data = request.model_dump(exclude_unset=True)
     for field, value in update_data.items():
-        if field == "contact_info" and value is not None:
-            setattr(lead_orm, field, value.model_dump())
+        if field == "contact_info":
+            if value is not None:
+                setattr(lead_orm, field, value)
         else:
             setattr(lead_orm, field, value)
 
@@ -201,15 +219,50 @@ async def update_lead(
     lead_orm.updated_at = datetime.utcnow()
 
     await db.commit()
-    await db.refresh(lead_orm)
 
     # Auto-create tasks on stage change
     if request.stage and request.stage != old_stage:
         task_service = TaskAutomationService(db)
         await task_service.create_stage_transition_tasks(lead_id, request.stage)
 
+    result = await db.execute(select(LeadORM).where(LeadORM.id == lead_id))
+    lead_orm = result.scalar_one()
     lead = orm_to_pydantic(lead_orm)
     return LeadResponse(**lead.model_dump())
+
+
+@router.post("/{lead_id}/interactions", status_code=201)
+async def add_interaction(
+    lead_id: UUID,
+    request: InteractionCreateRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Register a new interaction for a lead."""
+    result = await db.execute(select(LeadORM).where(LeadORM.id == lead_id))
+    lead_orm = result.scalar_one_or_none()
+    if not lead_orm:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    text = request.text.strip()
+    if not text:
+        raise HTTPException(status_code=422, detail="Interaction text is required")
+
+    interaction = InteractionORM(
+        lead_id=lead_id,
+        type=request.type.value,
+        text=text,
+        date=request.date or datetime.utcnow().date().isoformat(),
+    )
+    db.add(interaction)
+    await db.commit()
+    await db.refresh(interaction)
+    return LeadInteraction(
+        id=interaction.id,
+        type=interaction.type,
+        text=interaction.text,
+        date=interaction.date,
+        created_at=interaction.created_at,
+    )
 
 
 @router.delete("/{lead_id}", status_code=204)

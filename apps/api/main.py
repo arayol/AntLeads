@@ -38,6 +38,19 @@ async def ensure_auth_schema():
             )
 
 
+async def ensure_lead_schema():
+    """Add lead funnel columns to existing SQLite leads tables."""
+    async with engine.begin() as conn:
+        result = await conn.execute(text("PRAGMA table_info(leads)"))
+        columns = {row[1] for row in result.fetchall()}
+        if not columns:
+            return
+        if "owner" not in columns:
+            await conn.execute(text("ALTER TABLE leads ADD COLUMN owner VARCHAR(120)"))
+        if "next_action_date" not in columns:
+            await conn.execute(text("ALTER TABLE leads ADD COLUMN next_action_date VARCHAR(10)"))
+
+
 async def seed_initial_user():
     """Create the initial admin user on first startup when the users table is empty."""
     if not settings.INITIAL_USERNAME or not settings.INITIAL_PASSWORD:
@@ -74,6 +87,7 @@ async def lifespan(app: FastAPI):
     # Startup
     await init_db()
     await ensure_auth_schema()
+    await ensure_lead_schema()
     await seed_initial_user()
     yield
     # Shutdown

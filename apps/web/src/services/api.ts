@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { AppSettings, Lead, LeadStats, FunnelData, Task, User } from '../types'
+import type { AppSettings, Lead, LeadInteraction, LeadStats, FunnelData, Task, User } from '../types'
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -101,6 +101,14 @@ export const leadsApi = {
 
   delete: async (id: string) => {
     await api.delete(`/leads/${id}`)
+  },
+
+  addInteraction: async (
+    leadId: string,
+    payload: { type: string; text: string; date?: string }
+  ) => {
+    const { data } = await api.post<LeadInteraction>(`/leads/${leadId}/interactions`, payload)
+    return data
   },
 
   getStats: async () => {
