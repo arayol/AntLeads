@@ -7,6 +7,7 @@ services:
     environment:
       - APP_NAME=AntLeads
       - DEBUG=false
+      - PUBLIC_BASE_URL=https://antleads.example.com
       - DATABASE_URL=sqlite+aiosqlite:////data/antleads.db
       - 'CORS_ORIGINS=["https://antleads.example.com"]'
       - AI_SCORING_ENABLED=true

@@ -6,7 +6,6 @@ import {
   Users,
   CheckSquare,
   TrendingUp,
-  Code,
   LogOut,
   Shield,
   PanelLeftClose,
@@ -206,9 +205,6 @@ function AppContent() {
           </NavLink>
           <NavLink to="/funnel" icon={<TrendingUp size={18} />} collapsed={collapsed}>
             {t('Funnel')}
-          </NavLink>
-          <NavLink to="/widgets" icon={<Code size={18} />} collapsed={collapsed}>
-            {t('Widgets')}
           </NavLink>
           {user.is_admin && (
             <NavLink to="/users" icon={<Shield size={18} />} collapsed={collapsed}>

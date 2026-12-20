@@ -3,12 +3,13 @@ import secrets
 from typing import List
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.api.config import settings
 from apps.api.database import get_db
 from apps.api.models import WidgetORM, LeadORM
 from packages.core.models.lead import LeadSource
@@ -33,9 +34,17 @@ def generate_api_key() -> str:
     return f"sk_{secrets.token_urlsafe(32)}"
 
 
+def public_base_url(http_request: Request) -> str:
+    """Return the public base URL used in widget embed snippets."""
+    if settings.PUBLIC_BASE_URL:
+        return settings.PUBLIC_BASE_URL.rstrip("/")
+    return str(http_request.base_url).rstrip("/")
+
+
 @router.post("/", status_code=201)
 async def create_widget(
     request: WidgetCreateRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new widget configuration."""
@@ -63,7 +72,7 @@ async def create_widget(
         "widget_id": widget_orm.widget_id,
         "api_key": widget_orm.api_key,
         "name": widget_orm.name,
-        "embed_code": f'<script src="http://localhost:8000/static/widget.js" data-widget-id="{widget_orm.widget_id}"></script>',
+        "embed_code": f'<script src="{public_base_url(http_request)}/static/widget.js" data-widget-id="{widget_orm.widget_id}"></script>',
     }
 
 

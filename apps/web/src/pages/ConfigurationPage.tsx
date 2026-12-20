@@ -7,6 +7,7 @@ import { useTranslation, type Theme } from '../i18n'
 import type { AppSettings, User } from '../types'
 import McpKeysSection from '../components/McpKeysSection'
 import DataSection from '../components/DataSection'
+import WidgetsPage from './WidgetsPage'
 import '../configuration.css'
 
 const MAX_LOGO_BYTES = 512 * 1024
@@ -25,7 +26,7 @@ export default function ConfigurationPage() {
     queryFn: authApi.me,
     retry: false,
   })
-  const [activeTab, setActiveTab] = useState<'customization' | 'export' | 'integrations' | 'mcp'>('customization')
+  const [activeTab, setActiveTab] = useState<'customization' | 'export' | 'widgets' | 'integrations' | 'mcp'>('customization')
 
   const updateMutation = useMutation({
     mutationFn: (updates: Partial<AppSettings>) => settingsApi.update(updates),
@@ -92,6 +93,7 @@ export default function ConfigurationPage() {
   const tabs = [
     { key: 'customization', label: t('Customization') },
     { key: 'export', label: t('Export data') },
+    { key: 'widgets', label: t('Widgets') },
     { key: 'integrations', label: t('Integrations') },
     { key: 'mcp', label: 'MCP' },
   ] as const
@@ -344,6 +346,17 @@ export default function ConfigurationPage() {
         </div>
       )}
 
+      {activeTab === 'widgets' && (
+        <div
+          id="config-panel-widgets"
+          role="tabpanel"
+          aria-labelledby="config-tab-widgets"
+          className="config-panel"
+        >
+          <WidgetsPage embedded />
+        </div>
+      )}
+
       {activeTab === 'integrations' && (
         <div
           id="config-panel-integrations"
@@ -362,9 +375,13 @@ export default function ConfigurationPage() {
               <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', margin: '8px 0 16px' }}>
                 {t('Embeddable form to collect leads on any website.')}
               </p>
-              <a className="btn btn-secondary" href="/widgets">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setActiveTab('widgets')}
+              >
                 {t('Open widgets')}
-              </a>
+              </button>
             </div>
             <div className="card">
               <h2 className="text-lg font-semibold text-gray-900">

@@ -3,7 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { widgetsApi, Widget, WidgetCreateRequest, WidgetDetail } from '../services/widgets';
 import { useTranslation } from '../i18n';
 
-const WidgetsPage: React.FC = () => {
+function buildEmbedCode(widgetId: string, bindTo?: string): string {
+  const origin = window.location.origin;
+  return `<script src="${origin}/static/widget.js" data-widget-id="${widgetId}"${bindTo ? ` data-bind-to="${bindTo}"` : ''}></script>`;
+}
+
+const WidgetsPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { t, locale } = useTranslation();
   const [showModal, setShowModal] = useState(false);
   const [selectedWidget, setSelectedWidget] = useState<WidgetDetail | null>(null);
@@ -18,7 +23,7 @@ const WidgetsPage: React.FC = () => {
     mutationFn: widgetsApi.create,
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['widgets'] });
-      setSelectedWidget(data);
+      setSelectedWidget({ ...data, embed_code: buildEmbedCode(data.widget_id) });
       setShowModal(false);
     },
   });
@@ -59,9 +64,9 @@ const WidgetsPage: React.FC = () => {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">{t('Widgets')}</h1>
+    <div className={embedded ? '' : 'container mx-auto px-4 py-8'}>
+      <div className={embedded ? 'flex justify-end mb-6' : 'flex justify-between items-center mb-6'}>
+        {!embedded && <h1 className="text-2xl font-bold">{t('Widgets')}</h1>}
         <button
           onClick={() => setShowModal(true)}
           className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700"
@@ -96,7 +101,7 @@ const WidgetsPage: React.FC = () => {
                 <button
                   onClick={() => {
                     // Show embed code in modal
-                    const embedCode = `<script src="http://localhost:8000/static/widget.js" data-widget-id="${widget.widget_id}"></script>`;
+                    const embedCode = buildEmbedCode(widget.widget_id);
                     setSelectedWidget({
                       id: widget.id,
                       name: widget.name,
@@ -317,7 +322,7 @@ const WidgetsPage: React.FC = () => {
               </p>
               <div className="bg-gray-50 p-4 rounded border">
                 <code className="text-sm break-all">
-                  {`<script src="http://localhost:8000/static/widget.js" data-widget-id="${selectedWidget.widget_id}" data-bind-to="#my-button"></script>`}
+                  {buildEmbedCode(selectedWidget.widget_id, '#my-button')}
                 </code>
               </div>
             </div>
