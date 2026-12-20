@@ -1,5 +1,5 @@
 export type LeadViewMode = 'kanban' | 'list'
-export type SortKey = 'name' | 'company' | 'score' | 'value'
+export type SortKey = 'name' | 'company' | 'score' | 'value' | 'source' | 'stage'
 
 export const LEAD_STAGES = [
   { value: 'new', colorVar: '--lf-stage-new' },

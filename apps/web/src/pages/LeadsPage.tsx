@@ -180,6 +180,8 @@ export default function LeadsPage() {
       if (key === 'name') return lead.name
       if (key === 'company') return lead.contact_info?.company ?? ''
       if (key === 'score') return lead.score
+      if (key === 'source') return t(lead.source)
+      if (key === 'stage') return t(lead.stage)
       return lead.estimated_value ?? 0
     }
     return [...filteredLeads].sort((a, b) => {
@@ -191,7 +193,7 @@ export default function LeadsPage() {
           : Number(x) - Number(y)
       return result * sort.dir
     })
-  }, [filteredLeads, sort, locale])
+  }, [filteredLeads, sort, locale, t])
 
   const openLeads = leads.filter((lead) => isOpenLead(lead.stage))
   const pipeline = openLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0), 0)
@@ -419,7 +421,12 @@ export default function LeadsPage() {
                       sort={sort}
                       onSort={handleSort}
                     />
-                    <th>{t('Source')}</th>
+                    <SortableHeader
+                      label={t('Source')}
+                      sortKey="source"
+                      sort={sort}
+                      onSort={handleSort}
+                    />
                     <SortableHeader
                       label={t('Score')}
                       sortKey="score"
@@ -433,7 +440,12 @@ export default function LeadsPage() {
                       onSort={handleSort}
                       numeric
                     />
-                    <th>{t('Stage')}</th>
+                    <SortableHeader
+                      label={t('Stage')}
+                      sortKey="stage"
+                      sort={sort}
+                      onSort={handleSort}
+                    />
                     <th>{t('Tags')}</th>
                   </tr>
                 </thead>
