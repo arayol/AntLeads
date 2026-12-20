@@ -14,6 +14,7 @@ class FakeClient:
         self.created = None
         self.updated = None
         self.interaction = None
+        self.deleted = None
 
     def create_lead(self, payload):
         self.created = payload
@@ -29,6 +30,12 @@ class FakeClient:
     def add_interaction(self, lead_id, interaction_type, text, date=None):
         self.interaction = (lead_id, interaction_type, text, date)
         return {"type": interaction_type, "text": text, "date": date or "2026-12-20"}
+
+    def delete_lead(self, lead_id):
+        self.deleted = lead_id
+
+    def list_team_users(self):
+        return {"users": ["Rayol"]}
 
     def get_stats(self):
         return {"total_leads": 1}
@@ -94,3 +101,19 @@ def test_list_leads_validates_choices_and_list_options():
     options = service.list_lead_options()
     assert "archived" in options["stages"]
     assert "linkedin" in options["sources"]
+
+def test_delete_lead_and_team_users_and_acting_user_owner():
+    from apps.mcp.context import acting_user
+
+    client = FakeClient()
+    result = service.delete_lead(client, "lead-1")
+    assert result == {"deleted": True, "lead_id": "lead-1"}
+    assert client.deleted == "lead-1"
+    assert service.list_team_users(client) == {"users": ["Rayol"]}
+
+    token = acting_user.set("agente-vendas")
+    try:
+        service.create_lead(client, name="Lead do Agente", source="linkedin")
+    finally:
+        acting_user.reset(token)
+    assert client.created["owner"] == "agente-vendas"

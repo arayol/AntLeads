@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { leadsApi } from '../services/api'
+import { authApi, leadsApi, teamApi } from '../services/api'
 import { useTranslation } from '../i18n'
 import {
   INTERACTION_TYPES,
   INITIAL_STAGES,
-  LEAD_RESPONSIBLES,
   LEAD_SOURCES,
   LEAD_STAGES,
   formatBRL,
@@ -17,7 +16,7 @@ import {
   type LeadViewMode,
   type SortKey,
 } from '../data/leads'
-import type { InteractionType, Lead } from '../types'
+import type { InteractionType, Lead, User } from '../types'
 import '../leads.css'
 
 interface LeadsResponse {
@@ -71,6 +70,18 @@ export default function LeadsPage() {
       // ignore storage errors
     }
   }, [search, ownerFilter])
+
+  const { data: currentUser } = useQuery<User>({
+    queryKey: ['auth'],
+    queryFn: authApi.me,
+    retry: false,
+  })
+
+  const { data: teamUsers = [] } = useQuery<string[]>({
+    queryKey: ['team-users'],
+    queryFn: teamApi.list,
+    retry: false,
+  })
 
   const { data, isLoading } = useQuery<LeadsResponse>({
     queryKey: ['leads', 'all'],
@@ -165,12 +176,13 @@ export default function LeadsPage() {
   }
 
   const ownerNames = useMemo(() => {
-    const set = new Set<string>(LEAD_RESPONSIBLES)
+    const set = new Set<string>(teamUsers)
     leads.forEach((lead) => {
       if (lead.owner) set.add(lead.owner)
     })
+    if (currentUser?.username) set.add(currentUser.username)
     return Array.from(set)
-  }, [leads])
+  }, [leads, teamUsers, currentUser])
 
   const filteredLeads = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -530,6 +542,7 @@ export default function LeadsPage() {
           key={activeLead.id}
           lead={activeLead}
           responsibles={ownerNames}
+          defaultOwner={currentUser?.username ?? ''}
           onClose={() => setOpenId(null)}
           onSave={saveLead}
           onDelete={deleteLead}
@@ -544,6 +557,7 @@ export default function LeadsPage() {
           onClose={() => setShowNew(false)}
           onCreate={createLead}
           responsibles={ownerNames}
+          defaultOwner={currentUser?.username ?? ''}
           notify={notify}
         />
       )}
@@ -685,6 +699,7 @@ function useFocusTrap(
 function LeadDrawer({
   lead,
   responsibles,
+  defaultOwner,
   onClose,
   onSave,
   onDelete,
@@ -694,6 +709,7 @@ function LeadDrawer({
 }: {
   lead: Lead
   responsibles: string[]
+  defaultOwner: string
   onClose: () => void
   onSave: (id: string, updates: Partial<Lead>) => Promise<void>
   onDelete: (id: string) => Promise<void>
@@ -706,7 +722,8 @@ function LeadDrawer({
   const closeButtonRef = useRef<HTMLButtonElement>(null)
   const interactionInputRef = useRef<HTMLInputElement>(null)
   const [nextAction, setNextAction] = useState(lead.next_action_date ?? '')
-  const [owner, setOwner] = useState(lead.owner ?? responsibles[0] ?? '')
+  const [owner, setOwner] = useState(lead.owner || defaultOwner || responsibles[0] || '')
+  const ownerOptions = Array.from(new Set([defaultOwner, lead.owner, ...responsibles].filter(Boolean) as string[]))
   const [value, setValue] = useState(
     lead.estimated_value ? String(lead.estimated_value) : ''
   )
@@ -862,7 +879,7 @@ function LeadDrawer({
           <div>
             <label htmlFor="d-resp">{t('Responsible')}</label>
             <select id="d-resp" value={owner} onChange={(event) => setOwner(event.target.value)}>
-              {responsibles.map((name) => (
+              {ownerOptions.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -1013,11 +1030,13 @@ function NewLeadModal({
   onClose,
   onCreate,
   responsibles,
+  defaultOwner,
   notify,
 }: {
   onClose: () => void
   onCreate: (payload: Partial<Lead>) => Promise<Lead>
   responsibles: string[]
+  defaultOwner: string
   notify: (message: string) => void
 }) {
   const { t } = useTranslation()
@@ -1030,7 +1049,8 @@ function NewLeadModal({
   const [company, setCompany] = useState('')
   const [title, setTitle] = useState('')
   const [stage, setStage] = useState<string>(INITIAL_STAGES[0].value)
-  const [owner, setOwner] = useState(responsibles[0] ?? '')
+  const [owner, setOwner] = useState(defaultOwner || responsibles[0] || '')
+  const ownerOptions = Array.from(new Set([defaultOwner, ...responsibles].filter(Boolean) as string[]))
   const [value, setValue] = useState('')
   const [nextAction, setNextAction] = useState('')
   const [tags, setTags] = useState('')
@@ -1092,7 +1112,6 @@ function NewLeadModal({
         name: name.trim(),
         source: source as Lead['source'],
         stage: stage as Lead['stage'],
-        score: 50,
         contact_info: {
           email: email.trim(),
           phone: phone.trim(),
@@ -1235,7 +1254,7 @@ function NewLeadModal({
           <div>
             <label htmlFor="f-owner">{t('Responsible')}</label>
             <select id="f-owner" value={owner} onChange={(event) => setOwner(event.target.value)}>
-              {responsibles.map((person) => (
+              {ownerOptions.map((person) => (
                 <option key={person} value={person}>
                   {person}
                 </option>

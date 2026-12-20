@@ -16,6 +16,7 @@ class LeadScorer:
             LeadSource.LANDING_PAGE: 18,
             LeadSource.WEB_FORM: 20,
             LeadSource.EVENT: 25,
+            LeadSource.LINKEDIN: 22,
             LeadSource.IMPORT: 5,
             LeadSource.REFERRAL: 30,
             LeadSource.DIRECT: 15,
@@ -120,14 +121,18 @@ class LeadScorer:
 
     def suggest_priority(self, lead: Lead) -> LeadPriority:
         """Suggest priority based on lead score."""
-        if lead.score >= 80:
-            return LeadPriority.URGENT
-        elif lead.score >= 60:
-            return LeadPriority.HIGH
-        elif lead.score >= 40:
-            return LeadPriority.MEDIUM
-        else:
-            return LeadPriority.LOW
+        return priority_for_score(lead.score or 0)
+
+
+def priority_for_score(score: int) -> LeadPriority:
+    """Map a 0-100 score to a lead priority."""
+    if score >= 80:
+        return LeadPriority.URGENT
+    if score >= 60:
+        return LeadPriority.HIGH
+    if score >= 40:
+        return LeadPriority.MEDIUM
+    return LeadPriority.LOW
 
 
 # Global scorer instance

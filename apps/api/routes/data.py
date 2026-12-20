@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.database import get_db
 from apps.api.models import DataTransferLogORM, LeadORM, UserORM
 from apps.api.routes.admin import require_admin
+from apps.api.services.team import get_team_responsibles
 from apps.api.services.lead_transfer import (
     ALLOWED_STAGE_LABELS,
     CSV_FIELDS,
@@ -97,16 +98,6 @@ async def load_existing_leads(db: AsyncSession) -> tuple[list[LeadORM], list[dic
     result = await db.execute(select(LeadORM).order_by(LeadORM.created_at.desc()))
     leads = list(result.scalars().all())
     return leads, [lead_record_from_orm(lead) for lead in leads]
-
-
-async def get_team_responsibles(db: AsyncSession) -> list[str]:
-    result = await db.execute(select(UserORM.username).where(UserORM.is_active == True))  # noqa: E712
-    names = {str(name) for name in result.scalars().all() if name}
-    result = await db.execute(select(LeadORM.owner).where(LeadORM.owner.isnot(None)))
-    for owner in result.scalars().all():
-        if owner and str(owner).strip():
-            names.add(str(owner).strip())
-    return sorted(names)
 
 
 async def save_log(

@@ -3,12 +3,12 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
-from apps.api.models import InteractionORM, LeadORM
+from apps.api.models import InteractionORM, LeadORM, UserORM
 from packages.core.models.lead import ContactInfo, Lead, LeadInteraction, LeadStage
 from packages.core.schemas.lead import (
     InteractionCreateRequest,
@@ -67,9 +67,10 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
 @router.post("/", response_model=LeadResponse, status_code=201)
 async def create_lead(
     request: LeadCreateRequest,
+    http_request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Create a new lead with AI scoring and auto-tagging."""
+    """Create a new lead with automatic rule-based scoring and tagging."""
     # Create initial lead for scoring
     temp_lead = Lead(
         name=request.name,
@@ -85,10 +86,19 @@ async def create_lead(
         referrer_url=request.referrer_url,
     )
 
-    # AI scoring and tagging
-    score = score_lead(temp_lead)
+    # Rule-based scoring, then tags/priority based on the final score
+    score = request.score if request.score is not None else score_lead(temp_lead)
+    temp_lead.score = score
     suggested_tags = auto_tag_lead(temp_lead)
     suggested_priority = suggest_lead_priority(temp_lead)
+
+    owner = request.owner
+    if not owner:
+        session_user_id = http_request.session.get("user_id")
+        if session_user_id:
+            session_user = await db.get(UserORM, session_user_id)
+            if session_user and session_user.is_active:
+                owner = session_user.username
 
     # Merge user tags with AI suggested tags (preserving order)
     all_tags = list(dict.fromkeys([*request.tags, *suggested_tags]))
@@ -97,14 +107,14 @@ async def create_lead(
         name=request.name,
         source=request.source,
         stage=request.stage or LeadStage.NEW,
-        score=request.score if request.score is not None else score,
+        score=score,
         priority=suggested_priority,
         contact_info=request.contact_info.model_dump(),
         tags=all_tags,
         product_interest=request.product_interest,
         estimated_value=request.estimated_value,
         notes=request.notes,
-        owner=request.owner,
+        owner=owner,
         next_action_date=request.next_action_date,
         utm_source=request.utm_source,
         utm_medium=request.utm_medium,

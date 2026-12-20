@@ -1,11 +1,10 @@
 import { useRef, useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle, Moon, Sun, TrendingUp, Upload, Trash2 } from 'lucide-react'
-import { authApi, settingsApi } from '../services/api'
+import { settingsApi } from '../services/api'
 import { useSettings } from '../settings'
 import { useTranslation, type Theme } from '../i18n'
-import type { AppSettings, User } from '../types'
-import DataSection from '../components/DataSection'
+import type { AppSettings } from '../types'
 import McpKeysSection from '../components/McpKeysSection'
 import '../configuration.css'
 
@@ -19,13 +18,7 @@ export default function ConfigurationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
-  const [activeTab, setActiveTab] = useState<'customization' | 'data' | 'integrations' | 'mcp'>('customization')
-
-  const { data: currentUser } = useQuery<User>({
-    queryKey: ['auth'],
-    queryFn: authApi.me,
-    retry: false,
-  })
+  const [activeTab, setActiveTab] = useState<'customization' | 'integrations' | 'mcp'>('customization')
 
   const updateMutation = useMutation({
     mutationFn: (updates: Partial<AppSettings>) => settingsApi.update(updates),
@@ -91,7 +84,6 @@ export default function ConfigurationPage() {
 
   const tabs = [
     { key: 'customization', label: t('Customization') },
-    { key: 'data', label: t('Data') },
     { key: 'integrations', label: t('Integrations') },
     { key: 'mcp', label: 'MCP' },
   ] as const
@@ -329,17 +321,6 @@ export default function ConfigurationPage() {
         </div>
       )}
 
-      {activeTab === 'data' && (
-        <div
-          id="config-panel-data"
-          role="tabpanel"
-          aria-labelledby="config-tab-data"
-          className="config-panel"
-        >
-          <DataSection isAdmin={currentUser?.is_admin === true} showHeader={false} />
-        </div>
-      )}
-
       {activeTab === 'integrations' && (
         <div
           id="config-panel-integrations"
@@ -375,21 +356,6 @@ export default function ConfigurationPage() {
                 onClick={() => setActiveTab('mcp')}
               >
                 {t('Manage MCP keys')}
-              </button>
-            </div>
-            <div className="card">
-              <h2 className="text-lg font-semibold text-gray-900">
-                {t('Data export and import')}
-              </h2>
-              <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', margin: '8px 0 16px' }}>
-                {t('Export or import leads as CSV or JSON.')}
-              </p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setActiveTab('data')}
-              >
-                {t('Open data settings')}
               </button>
             </div>
           </div>

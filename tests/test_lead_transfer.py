@@ -224,3 +224,12 @@ async def test_import_failure_in_the_middle_rolls_back_everything():
     finally:
         event.remove(LeadORM, "before_insert", fail_second_insert)
         await engine.dispose()
+
+def test_missing_score_uses_scoring_algorithm():
+    result = validate_rows(
+        [make_row(score="", source="Indicação", value="50000", email="score@example.com", title="Diretora", phone="(11) 99999-8888")],
+        existing_leads=[],
+        responsibles=["Rayol"],
+    )
+    values = result["rows"][0]["values"]
+    assert values["score"] == 75

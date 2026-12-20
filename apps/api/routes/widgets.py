@@ -157,8 +157,9 @@ async def submit_widget_form(
         utm_source="widget",
     )
 
-    # AI scoring and tagging
+    # Rule-based scoring, then tags/priority based on the final score
     score = score_lead(temp_lead)
+    temp_lead.score = score
     suggested_tags = auto_tag_lead(temp_lead)
     suggested_priority = suggest_lead_priority(temp_lead)
 

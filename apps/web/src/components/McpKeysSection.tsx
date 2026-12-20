@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle, Copy } from 'lucide-react'
 import { mcpApi, type McpApiKeyItem } from '../services/api'
+import '../data-transfer.css'
 
 const TEXT = {
   title: 'Chaves de API do MCP',

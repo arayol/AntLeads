@@ -2,6 +2,7 @@
 from typing import Optional
 
 from apps.mcp.client import AntLeadsClient
+from apps.mcp.context import get_acting_user
 
 STAGES = ["new", "contacted", "qualified", "proposal", "won", "archived"]
 SOURCES = [
@@ -69,6 +70,8 @@ def create_lead(
     """Create a lead. stage must be one of new/contacted/qualified/proposal/won/archived."""
     if not name or not name.strip():
         raise ValueError("name is required")
+    if owner is None:
+        owner = get_acting_user()
     _validate_choice(source, SOURCES, "source")
     _validate_choice(stage, STAGES, "stage")
     if score is not None and (score < 0 or score > 100):
@@ -193,6 +196,19 @@ def add_lead_interaction(
         lead_id.strip(), interaction_type, text.strip(), date=date
     )
     return {"interaction": interaction}
+
+
+def delete_lead(client: AntLeadsClient, lead_id: str) -> dict:
+    """Permanently delete a lead."""
+    if not lead_id or not lead_id.strip():
+        raise ValueError("lead_id is required")
+    client.delete_lead(lead_id.strip())
+    return {"deleted": True, "lead_id": lead_id.strip()}
+
+
+def list_team_users(client: AntLeadsClient) -> dict:
+    """Return team usernames/responsible names."""
+    return client.list_team_users()
 
 
 def get_lead_stats(client: AntLeadsClient) -> dict:

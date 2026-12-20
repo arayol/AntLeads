@@ -302,3 +302,10 @@ export const mcpApi = {
     return data.key
   },
 }
+
+export const teamApi = {
+  list: async () => {
+    const { data } = await api.get<{ users: string[] }>('/team/users')
+    return data.users
+  },
+}

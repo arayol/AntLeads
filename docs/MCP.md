@@ -29,13 +29,18 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 | `create_lead` | Create a lead (name, source, stage, score, value, owner, next action, contact fields, tags, notes). |
 | `update_lead` | Update only provided fields; contact fields are merged into `contact_info`. |
 | `add_lead_interaction` | Register an interaction (`call`, `email`, `whatsapp`, `linkedin`, `meeting`, `note`). |
+| `delete_lead` | Permanently delete a lead by ID (cannot be undone). |
+| `list_team_users` | Team usernames/responsible names that can be assigned to leads. |
 | `get_lead_stats` | Aggregate stats by stage/source/priority, average score and pipeline value. |
 | `list_lead_options` | Valid stages, sources, interaction types and field hints. |
 
 Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `archived`
 (`lost` merged into `archived`). Valid interaction types: `call`, `email`,
-`whatsapp`, `linkedin`, `meeting`, `note`. Deleting leads is intentionally not
-exposed through MCP yet.
+`whatsapp`, `linkedin`, `meeting`, `note`. `create_lead` defaults `owner` to
+the authenticated API key user and calculates `score` with the rule-based scoring
+algorithm when `score` is omitted; `update_lead` and `add_lead_interaction` keep
+the existing values unless explicitly changed. `delete_lead` is destructive and
+removes the lead and its interactions/tasks.
 
 ## Environment variables
 
@@ -55,6 +60,7 @@ MCP service (`antleads-mcp`):
 | `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `stdio`. |
 | `MCP_HOST` | `0.0.0.0` | Listen host for HTTP transport. |
 | `MCP_PORT` | `8001` | Listen port for HTTP transport. |
+| `MCP_DEFAULT_OWNER` | empty | Responsible username used for leads created with the static `MCP_ACCESS_TOKEN` fallback; individual keys use the key owner. |
 
 ## Individual API keys (Configuration → MCP)
 

@@ -133,6 +133,12 @@ class AntLeadsClient:
             payload["date"] = date
         return self._request("POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload)
 
+    def delete_lead(self, lead_id: str) -> None:
+        self._request("DELETE", f"/leads/{urllib.parse.quote(lead_id)}")
+
+    def list_team_users(self) -> dict:
+        return self._request("GET", "/team/users")
+
     def get_stats(self) -> dict:
         return self._request("GET", "/leads/stats/overview")
 

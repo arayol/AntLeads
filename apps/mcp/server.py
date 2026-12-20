@@ -10,13 +10,15 @@ from starlette.responses import JSONResponse
 
 from apps.mcp import service
 from apps.mcp.client import AntLeadsClient, AntLeadsError
+from apps.mcp.context import acting_user
 
 mcp = MCPServer(
     "AntLeads",
     instructions=(
         "AntLeads lead management CRM. Use list_leads/get_lead to read leads, create_lead/update_lead "
-        "to change them, add_lead_interaction to append interactions, and list_lead_options to see "
-        "valid stage, source and interaction values. The former 'lost' stage is merged into 'archived'."
+        "to change them, add_lead_interaction to append interactions, delete_lead to remove a lead, "
+        "list_team_users to see responsibles and list_lead_options to see valid stage, source and "
+        "interaction values. The former 'lost' stage is merged into 'archived'."
     ),
     version="0.1.0",
 )
@@ -62,7 +64,7 @@ def create_lead(
     tags: Optional[list[str]] = None,
     notes: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, archived. score is 0-100. next_action_date is YYYY-MM-DD."""
+    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, archived. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
     return service.create_lead(
         _client(),
         name=name,
@@ -142,6 +144,18 @@ def add_lead_interaction(
 
 
 @mcp.tool()
+def delete_lead(lead_id: str) -> dict[str, Any]:
+    """Permanently delete a lead by ID. This cannot be undone."""
+    return service.delete_lead(_client(), lead_id)
+
+
+@mcp.tool()
+def list_team_users() -> dict[str, Any]:
+    """List team usernames/responsible names that can be assigned to leads."""
+    return service.list_team_users(_client())
+
+
+@mcp.tool()
 def get_lead_stats() -> dict[str, Any]:
     """Return aggregate lead statistics (totals by stage/source/priority, average score, total value)."""
     return service.get_lead_stats(_client())
@@ -166,22 +180,22 @@ class BearerAuthMiddleware:
         self.token = token
         self.client = client
 
-    async def _is_valid(self, provided: str) -> tuple[bool, int, str]:
+    async def _is_valid(self, provided: str) -> tuple[bool, int, str, Optional[str]]:
         if not provided:
-            return False, 401, "Missing Authorization Bearer token."
+            return False, 401, "Missing Authorization Bearer token.", None
         if self.token and secrets.compare_digest(provided, self.token):
-            return True, 200, ""
+            return True, 200, "", (os.environ.get("MCP_DEFAULT_OWNER") or None)
         if self.client is None:
-            return False, 401, "Invalid Authorization Bearer token."
+            return False, 401, "Invalid Authorization Bearer token.", None
         try:
-            await asyncio.to_thread(self.client.verify_mcp_key, provided)
-            return True, 200, ""
+            info = await asyncio.to_thread(self.client.verify_mcp_key, provided)
+            return True, 200, "", (info.get("username") or None)
         except AntLeadsError as exc:
             status = exc.status_code if exc.status_code in (401, 403, 429) else 503
             message = str(exc)
             if ":" in message:
                 message = message.split(":", 1)[1].strip()
-            return False, status, message
+            return False, status, message, None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -191,7 +205,7 @@ class BearerAuthMiddleware:
             }
             header = headers.get("authorization", "")
             provided = header[7:].strip() if header.lower().startswith("bearer ") else ""
-            valid, status, detail = await self._is_valid(provided)
+            valid, status, detail, username = await self._is_valid(provided)
             if not valid:
                 response_headers = {"WWW-Authenticate": "Bearer"}
                 if status == 429:
@@ -203,6 +217,13 @@ class BearerAuthMiddleware:
                 )
                 await response(scope, receive, send)
                 return
+            context_token = acting_user.set(username) if username else None
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                if context_token is not None:
+                    acting_user.reset(context_token)
+            return
         await self.app(scope, receive, send)
 
 

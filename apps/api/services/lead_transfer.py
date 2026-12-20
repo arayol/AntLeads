@@ -7,6 +7,11 @@ import unicodedata
 from datetime import datetime
 from typing import Any, Optional
 
+from packages.core.models.lead import ContactInfo as CoreContactInfo
+from packages.core.models.lead import Lead as CoreLead
+from packages.core.models.lead import LeadSource as CoreLeadSource
+from packages.ml.lead_scoring import priority_for_score, score_lead
+
 MAX_IMPORT_ROWS = 5000
 MAX_IMPORT_BYTES = 10 * 1024 * 1024
 ALLOWED_STAGE_LABELS = [
@@ -476,8 +481,9 @@ def validate_rows(
             errors.append(f"Origem inválida: '{raw_source}'. Use Formulário web, Indicação, Evento, Google Ads, LinkedIn ou Landing page.")
 
         raw_score = row.get("score")
+        score_provided = not is_empty_value(raw_score)
         score = 50
-        if not is_empty_value(raw_score):
+        if score_provided:
             try:
                 if isinstance(raw_score, bool):
                     raise ValueError
@@ -540,6 +546,21 @@ def validate_rows(
 
         interactions, interaction_warnings = parse_interactions(row.get("interactions"))
         warnings.extend(interaction_warnings)
+
+        if not score_provided:
+            scoring_lead = CoreLead(
+                name=raw_name or "Lead",
+                source=CoreLeadSource(source or "referral"),
+                contact_info=CoreContactInfo(
+                    email=email or None,
+                    phone=phone or None,
+                    company=clean_text(row.get("company")) or None,
+                    title=clean_text(row.get("title")) or None,
+                ),
+                estimated_value=value or None,
+                notes=clean_text(row.get("notes")) or None,
+            )
+            score = score_lead(scoring_lead)
 
         values = {
             "id": raw_id,
@@ -721,6 +742,7 @@ async def apply_import_rows(db, validated_rows: list[dict], existing_by_id: dict
             lead.source = LeadSource(merged["source"])
             lead.stage = LeadStage(merged["stage"])
             lead.score = merged["score"]
+            lead.priority = priority_for_score(merged["score"])
             lead.estimated_value = merged["value"]
             lead.next_action_date = merged["next_action_date"]
             lead.owner = merged["owner"]
@@ -776,6 +798,7 @@ async def apply_import_rows(db, validated_rows: list[dict], existing_by_id: dict
                 source=LeadSource(values["source"]),
                 stage=LeadStage(values["stage"]),
                 score=values["score"],
+                priority=priority_for_score(values["score"]),
                 contact_info={
                     "title": values["title"],
                     "company": values["company"],
