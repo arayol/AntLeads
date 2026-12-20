@@ -12,6 +12,12 @@ services:
       - AI_SCORING_ENABLED=true
       - AUTO_TASK_ENABLED=true
       - DEFAULT_FOLLOW_UP_DAYS=3
+      - AUTH_ENABLED=true
+      - SESSION_SECRET_KEY=change-me-to-a-long-random-string
+      - SESSION_COOKIE_SECURE=true
+      - INITIAL_USERNAME=admin
+      - INITIAL_PASSWORD=change-me
+      - MCP_API_KEY=change-me-mcp-api-key
     volumes:
       - ./data:/data
     networks:
@@ -29,6 +35,31 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+  antleads-mcp:
+    image: antleads:latest
+    container_name: antleads-mcp
+    restart: unless-stopped
+    command: ["uv", "run", "--no-dev", "python", "-m", "apps.mcp.server"]
+    depends_on:
+      antleads:
+        condition: service_healthy
+    environment:
+      - ANTLEADS_API_URL=http://antleads:8000
+      - ANTLEADS_API_KEY=change-me-mcp-api-key
+      - MCP_ACCESS_TOKEN=change-me-mcp-access-token
+      - MCP_TRANSPORT=streamable-http
+      - MCP_HOST=0.0.0.0
+      - MCP_PORT=8001
+    networks:
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.antleads-mcp.rule=Host(`antleads.example.com`) && PathPrefix(`/mcp`)"
+      - "traefik.http.routers.antleads-mcp.entrypoints=websecure"
+      - "traefik.http.routers.antleads-mcp.tls.certresolver=default"
+      - "traefik.http.services.antleads-mcp.loadbalancer.server.port=8001"
+      - "traefik.docker.network=proxy"
 
 networks:
   proxy:

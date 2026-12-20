@@ -1,0 +1,96 @@
+"""Tests for the MCP tool service layer (using a fake API client)."""
+import pytest
+
+from apps.mcp import service
+
+
+class FakeClient:
+    def __init__(self, lead=None):
+        self.lead = lead or {
+            "id": "lead-1",
+            "name": "Ana",
+            "contact_info": {"email": "ana@example.com", "company": "Acme"},
+        }
+        self.created = None
+        self.updated = None
+        self.interaction = None
+
+    def create_lead(self, payload):
+        self.created = payload
+        return {"id": "new-1", **payload}
+
+    def get_lead(self, lead_id):
+        return self.lead
+
+    def update_lead(self, lead_id, updates):
+        self.updated = (lead_id, updates)
+        return {**self.lead, **updates}
+
+    def add_interaction(self, lead_id, interaction_type, text, date=None):
+        self.interaction = (lead_id, interaction_type, text, date)
+        return {"type": interaction_type, "text": text, "date": date or "2026-12-20"}
+
+    def get_stats(self):
+        return {"total_leads": 1}
+
+    def list_leads(self, **kwargs):
+        return {"total": 0, "returned": 0, "leads": [], "filters": kwargs}
+
+
+def test_create_lead_builds_payload_and_validates():
+    client = FakeClient()
+    result = service.create_lead(
+        client,
+        name="  Marina  ",
+        source="event",
+        stage="proposal",
+        score=80,
+        estimated_value=1000,
+        email="marina@example.com",
+        company="Acme",
+        tags=["Enterprise"],
+    )
+    assert result["lead"]["name"] == "Marina"
+    assert client.created["contact_info"] == {
+        "email": "marina@example.com",
+        "company": "Acme",
+    }
+    assert client.created["tags"] == ["Enterprise"]
+    with pytest.raises(ValueError):
+        service.create_lead(client, name="")
+    with pytest.raises(ValueError):
+        service.create_lead(client, name="X", stage="lost")
+    with pytest.raises(ValueError):
+        service.create_lead(client, name="X", score=101)
+
+
+def test_update_lead_merges_contact_info_and_rejects_empty_update():
+    client = FakeClient()
+    result = service.update_lead(client, "lead-1", city="Curitiba", score=90)
+    assert result["lead"]["contact_info"]["email"] == "ana@example.com"
+    assert result["lead"]["contact_info"]["company"] == "Acme"
+    assert result["lead"]["contact_info"]["city"] == "Curitiba"
+    assert client.updated[1]["score"] == 90
+    with pytest.raises(ValueError):
+        service.update_lead(client, "lead-1")
+
+
+def test_add_interaction_validates_type_and_text():
+    client = FakeClient()
+    result = service.add_lead_interaction(client, "lead-1", "call", "  Follow up  ")
+    assert result["interaction"]["text"] == "Follow up"
+    assert client.interaction == ("lead-1", "call", "Follow up", None)
+    with pytest.raises(ValueError):
+        service.add_lead_interaction(client, "lead-1", "fax", "text")
+    with pytest.raises(ValueError):
+        service.add_lead_interaction(client, "lead-1", "call", "   ")
+
+
+def test_list_leads_validates_choices_and_list_options():
+    client = FakeClient()
+    assert service.list_leads(client)["total"] == 0
+    with pytest.raises(ValueError):
+        service.list_leads(client, stage="lost")
+    options = service.list_lead_options()
+    assert "archived" in options["stages"]
+    assert "linkedin" in options["sources"]

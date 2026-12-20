@@ -1,5 +1,6 @@
 """FastAPI application for AntLeads."""
 import re
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -23,6 +24,12 @@ PUBLIC_API_PATHS = {
     "/api/v1/auth/me",
 }
 PUBLIC_WIDGET_PATH_RE = re.compile(r"^/api/v1/widgets/[^/]+/(config|submit)$")
+API_KEY_PATH_PREFIXES = (
+    "/api/v1/leads",
+    "/api/v1/tasks",
+    "/api/v1/funnel",
+    "/api/v1/automation",
+)
 
 
 async def ensure_auth_schema():
@@ -114,6 +121,21 @@ def is_public_path(path: str, method: str = "GET") -> bool:
     return bool(PUBLIC_WIDGET_PATH_RE.match(path))
 
 
+def has_valid_api_key(request) -> bool:
+    """Allow scoped API access with the configured MCP API key."""
+    api_key = settings.MCP_API_KEY
+    if not api_key:
+        return False
+    path = request.url.path
+    if not any(path == prefix or path.startswith(prefix + "/") for prefix in API_KEY_PATH_PREFIXES):
+        return False
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return False
+    provided = header[7:].strip()
+    return secrets.compare_digest(provided, api_key)
+
+
 @app.middleware("http")
 async def require_authentication(request, call_next):
     """Require a valid session for protected API routes."""
@@ -123,6 +145,7 @@ async def require_authentication(request, call_next):
         or not settings.AUTH_ENABLED
         or is_public_path(path, request.method)
         or request.session.get("user_id")
+        or has_valid_api_key(request)
     ):
         return await call_next(request)
     return JSONResponse({"detail": "Not authenticated"}, status_code=401)

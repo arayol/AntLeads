@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     INITIAL_USERNAME: str = ""
     INITIAL_PASSWORD: str = ""
 
+    # MCP/API key authentication for non-admin API access
+    MCP_API_KEY: str = ""
+
 
 @lru_cache()
 def get_settings() -> Settings:

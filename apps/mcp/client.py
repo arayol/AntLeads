@@ -1,0 +1,133 @@
+"""Minimal AntLeads REST client used by the MCP server."""
+import json
+import os
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Any, Optional
+
+
+class AntLeadsError(RuntimeError):
+    """Raised when the AntLeads API returns an error."""
+
+
+class AntLeadsClient:
+    """Small synchronous REST client for the lead API."""
+
+    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None):
+        self.base_url = (base_url or os.environ.get("ANTLEADS_API_URL") or "http://127.0.0.1:8000").rstrip("/")
+        self.api_key = api_key if api_key is not None else os.environ.get("ANTLEADS_API_KEY", "")
+
+    def _request(self, method: str, path: str, payload: Optional[dict] = None, params: Optional[dict] = None) -> Any:
+        url = f"{self.base_url}/api/v1{path}"
+        if params:
+            filtered = {key: value for key, value in params.items() if value is not None}
+            if filtered:
+                url = f"{url}?{urllib.parse.urlencode(filtered)}"
+        data = json.dumps(payload).encode("utf-8") if payload is not None else None
+        headers = {
+            "Accept": "application/json",
+            "User-Agent": "antleads-mcp/0.1",
+        }
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        request = urllib.request.Request(url, data=data, method=method.upper(), headers=headers)
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read()
+                if not raw:
+                    return None
+                return json.loads(raw.decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            detail = raw.decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(detail)
+                detail = parsed.get("detail", detail)
+            except json.JSONDecodeError:
+                pass
+            raise AntLeadsError(f"AntLeads API error ({exc.code}): {detail}") from exc
+        except urllib.error.URLError as exc:
+            raise AntLeadsError(f"Could not reach AntLeads API at {self.base_url}: {exc.reason}") from exc
+
+    def list_leads(
+        self,
+        search: Optional[str] = None,
+        stage: Optional[str] = None,
+        source: Optional[str] = None,
+        owner: Optional[str] = None,
+        limit: int = 50,
+    ) -> dict:
+        page_size = 500
+        response = self._request(
+            "GET",
+            "/leads/",
+            params={"page": 1, "page_size": page_size, "search": search, "stage": stage, "source": source},
+        )
+        leads = response.get("leads", [])
+        if owner:
+            needle = owner.strip().lower()
+            leads = [lead for lead in leads if (lead.get("owner") or "").strip().lower() == needle]
+        if search:
+            needle = search.strip().lower()
+            leads = [
+                lead
+                for lead in leads
+                if any(
+                    needle in (value or "").lower()
+                    for value in (
+                        lead.get("name"),
+                        (lead.get("contact_info") or {}).get("company"),
+                        (lead.get("contact_info") or {}).get("email"),
+                    )
+                )
+            ]
+        total = len(leads)
+        limit = max(1, min(int(limit or 50), 500))
+        summary_fields = (
+            "id",
+            "name",
+            "source",
+            "stage",
+            "score",
+            "estimated_value",
+            "owner",
+            "next_action_date",
+            "tags",
+            "contact_info",
+            "created_at",
+        )
+        summaries = [
+            {
+                **{field: lead.get(field) for field in summary_fields},
+                "contact_info": {
+                    key: (lead.get("contact_info") or {}).get(key)
+                    for key in ("email", "phone", "company", "title", "sector", "city")
+                    if (lead.get("contact_info") or {}).get(key)
+                },
+                "interaction_count": len(lead.get("interactions") or []),
+            }
+            for lead in leads[:limit]
+        ]
+        return {"total": total, "returned": len(summaries), "leads": summaries}
+
+    def get_lead(self, lead_id: str) -> dict:
+        return self._request("GET", f"/leads/{urllib.parse.quote(lead_id)}")
+
+    def create_lead(self, payload: dict) -> dict:
+        return self._request("POST", "/leads/", payload=payload)
+
+    def update_lead(self, lead_id: str, updates: dict) -> dict:
+        return self._request("PATCH", f"/leads/{urllib.parse.quote(lead_id)}", payload=updates)
+
+    def add_interaction(self, lead_id: str, interaction_type: str, text: str, date: Optional[str] = None) -> dict:
+        payload: dict[str, Any] = {"type": interaction_type, "text": text}
+        if date:
+            payload["date"] = date
+        return self._request("POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload)
+
+    def get_stats(self) -> dict:
+        return self._request("GET", "/leads/stats/overview")
