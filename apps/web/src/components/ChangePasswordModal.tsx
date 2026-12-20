@@ -3,12 +3,14 @@ import { useMutation } from '@tanstack/react-query'
 import { AlertCircle, CheckCircle } from 'lucide-react'
 import Modal from './Modal'
 import { authApi } from '../services/api'
+import { useTranslation } from '../i18n'
 
 interface ChangePasswordModalProps {
   onClose: () => void
 }
 
 export default function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
+  const { t } = useTranslation()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -19,7 +21,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     mutationFn: () => authApi.changePassword(currentPassword, newPassword),
     onSuccess: () => {
       setError('')
-      setSuccess('Password changed successfully.')
+      setSuccess(t('Password changed successfully.'))
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -27,7 +29,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Could not change the password'
+        t('Could not change the password')
       setSuccess('')
       setError(detail)
     },
@@ -39,26 +41,26 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     setSuccess('')
 
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setError('Please fill in all fields')
+      setError(t('Please fill in all fields'))
       return
     }
     if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters')
+      setError(t('New password must be at least 8 characters'))
       return
     }
     if (newPassword !== confirmPassword) {
-      setError('Password confirmation does not match')
+      setError(t('Password confirmation does not match'))
       return
     }
     changeMutation.mutate()
   }
 
   return (
-    <Modal title="Change password" onClose={onClose}>
+    <Modal title={t('Change password')} onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="current-password">
-            Current password
+            {t('Current password')}
           </label>
           <input
             id="current-password"
@@ -72,7 +74,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
 
         <div className="form-group">
           <label className="form-label" htmlFor="new-password">
-            New password
+            {t('New password')}
           </label>
           <input
             id="new-password"
@@ -81,12 +83,12 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
             onChange={(e) => setNewPassword(e.target.value)}
             autoComplete="new-password"
           />
-          <p className="form-hint">At least 8 characters</p>
+          <p className="form-hint">{t('At least 8 characters')}</p>
         </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="confirm-password">
-            Confirm new password
+            {t('Confirm new password')}
           </label>
           <input
             id="confirm-password"
@@ -115,10 +117,10 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Close
+            {t('Close')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={changeMutation.isPending}>
-            {changeMutation.isPending ? 'Saving...' : 'Save'}
+            {changeMutation.isPending ? t('Saving...') : t('Save')}
           </button>
         </div>
       </form>

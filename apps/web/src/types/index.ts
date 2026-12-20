@@ -2,6 +2,14 @@
  * Lead types matching backend API
  */
 
+import type { Language, Theme } from '../i18n'
+
+export interface AppSettings {
+  logo_data_url: string | null
+  theme: Theme
+  language: Language
+}
+
 export enum LeadSource {
   GOOGLE_ADS = 'google_ads',
   META_ADS = 'meta_ads',

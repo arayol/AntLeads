@@ -11,6 +11,7 @@ import {
   Shield,
   PanelLeftClose,
   PanelLeftOpen,
+  Settings as SettingsIcon,
 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import LeadsPage from './pages/LeadsPage'
@@ -18,20 +19,27 @@ import TasksPage from './pages/TasksPage'
 import FunnelPage from './pages/FunnelPage'
 import WidgetsPage from './pages/WidgetsPage'
 import UsersPage from './pages/UsersPage'
+import ConfigurationPage from './pages/ConfigurationPage'
 import LoginPage from './pages/LoginPage'
+import { SettingsProvider, useSettings } from './settings'
+import { useTranslation } from './i18n'
 import { authApi } from './services/api'
 import type { User } from './types'
 
 function App() {
   return (
     <Router>
-      <AppContent />
+      <SettingsProvider>
+        <AppContent />
+      </SettingsProvider>
     </Router>
   )
 }
 
 function AppContent() {
   const queryClient = useQueryClient()
+  const { t } = useTranslation()
+  const settings = useSettings()
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 768)
 
   const { data: user, isLoading } = useQuery<User>({
@@ -56,11 +64,11 @@ function AppContent() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          color: '#6b7280',
-          background: '#f9fafb',
+          color: 'var(--color-gray-500)',
+          background: 'var(--color-gray-50)',
         }}
       >
-        Loading...
+        {t('Loading...')}
       </div>
     )
   }
@@ -69,15 +77,24 @@ function AppContent() {
     return <LoginPage />
   }
 
+  const toggleLabel = collapsed ? t('Expand sidebar') : t('Collapse sidebar')
+
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', background: '#f9fafb' }}>
+    <div
+      style={{
+        minHeight: '100vh',
+        display: 'flex',
+        background: 'var(--color-gray-50)',
+        color: 'var(--color-gray-900)',
+      }}
+    >
       <aside
         id="app-sidebar"
         style={{
           width: collapsed ? 72 : 240,
           flexShrink: 0,
-          background: 'white',
-          borderRight: '1px solid #e5e7eb',
+          background: 'var(--color-surface)',
+          borderRight: '1px solid var(--color-gray-200)',
           display: 'flex',
           flexDirection: 'column',
           position: 'sticky',
@@ -89,41 +106,66 @@ function AppContent() {
         <div
           style={{
             padding: collapsed ? '12px 0' : '12px 16px',
-            borderBottom: '1px solid #e5e7eb',
+            borderBottom: '1px solid var(--color-gray-200)',
             display: 'flex',
+            flexDirection: collapsed ? 'column' : 'row',
             alignItems: 'center',
             justifyContent: collapsed ? 'center' : 'space-between',
             gap: '8px',
           }}
         >
-          {!collapsed && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-              <div
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '10px',
+              minWidth: 0,
+              maxWidth: collapsed ? '44px' : '140px',
+            }}
+          >
+            {settings.logo_data_url ? (
+              <img
+                src={settings.logo_data_url}
+                alt="AntLeads"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  width: '36px',
-                  height: '36px',
-                  background: '#eff6ff',
-                  borderRadius: '0.5rem',
-                  flexShrink: 0,
+                  maxWidth: collapsed ? '36px' : '140px',
+                  maxHeight: '36px',
+                  objectFit: 'contain',
+                  display: 'block',
                 }}
-              >
-                <TrendingUp size={22} color="#2563eb" />
-              </div>
-              <h1 style={{ fontSize: '20px', fontWeight: 700, color: '#111827', margin: 0 }}>
-                AntLeads
-              </h1>
-            </div>
-          )}
+              />
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '36px',
+                    height: '36px',
+                    background: 'var(--color-primary-light)',
+                    borderRadius: '0.5rem',
+                    flexShrink: 0,
+                  }}
+                >
+                  <TrendingUp size={22} color="var(--color-primary)" />
+                </div>
+                {!collapsed && (
+                  <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--color-gray-900)', margin: 0 }}>
+                    AntLeads
+                  </h1>
+                )}
+              </>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => setCollapsed((value) => !value)}
-            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={toggleLabel}
             aria-expanded={!collapsed}
             aria-controls="app-sidebar"
-            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={toggleLabel}
             style={{
               width: '44px',
               height: '44px',
@@ -131,10 +173,10 @@ function AppContent() {
               alignItems: 'center',
               justifyContent: 'center',
               background: 'transparent',
-              border: '1px solid #e5e7eb',
+              border: '1px solid var(--color-gray-200)',
               borderRadius: '0.5rem',
               cursor: 'pointer',
-              color: '#374151',
+              color: 'var(--color-gray-700)',
               flexShrink: 0,
             }}
           >
@@ -143,7 +185,7 @@ function AppContent() {
         </div>
 
         <nav
-          aria-label="Main navigation"
+          aria-label={t('Main navigation')}
           style={{
             flex: 1,
             padding: collapsed ? '12px 8px' : '12px',
@@ -153,30 +195,33 @@ function AppContent() {
           }}
         >
           <NavLink to="/" icon={<LayoutDashboard size={18} />} collapsed={collapsed}>
-            Dashboard
+            {t('Dashboard')}
           </NavLink>
           <NavLink to="/leads" icon={<Users size={18} />} collapsed={collapsed}>
-            Leads
+            {t('Leads')}
           </NavLink>
           <NavLink to="/tasks" icon={<CheckSquare size={18} />} collapsed={collapsed}>
-            Tasks
+            {t('Tasks')}
           </NavLink>
           <NavLink to="/funnel" icon={<TrendingUp size={18} />} collapsed={collapsed}>
-            Funnel
+            {t('Funnel')}
           </NavLink>
           <NavLink to="/widgets" icon={<Code size={18} />} collapsed={collapsed}>
-            Widgets
+            {t('Widgets')}
           </NavLink>
           {user.is_admin && (
             <NavLink to="/users" icon={<Shield size={18} />} collapsed={collapsed}>
-              Users
+              {t('Users')}
             </NavLink>
           )}
+          <NavLink to="/configuration" icon={<SettingsIcon size={18} />} collapsed={collapsed}>
+            {t('Configuration')}
+          </NavLink>
         </nav>
 
         <div
           style={{
-            borderTop: '1px solid #e5e7eb',
+            borderTop: '1px solid var(--color-gray-200)',
             padding: collapsed ? '12px 8px' : '12px',
             display: 'flex',
             flexDirection: 'column',
@@ -188,7 +233,7 @@ function AppContent() {
               title={user.username}
               style={{
                 fontSize: '13px',
-                color: '#6b7280',
+                color: 'var(--color-gray-500)',
                 padding: '0 4px',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -202,8 +247,8 @@ function AppContent() {
             type="button"
             onClick={() => logoutMutation.mutate()}
             disabled={logoutMutation.isPending}
-            title={collapsed ? 'Sign out' : undefined}
-            aria-label="Sign out"
+            title={collapsed ? t('Sign out') : undefined}
+            aria-label={t('Sign out')}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -214,15 +259,15 @@ function AppContent() {
               padding: collapsed ? 0 : '10px 12px',
               fontSize: '14px',
               fontWeight: 500,
-              color: '#374151',
+              color: 'var(--color-gray-700)',
               background: 'transparent',
-              border: '1px solid #e5e7eb',
+              border: '1px solid var(--color-gray-200)',
               borderRadius: '0.5rem',
               cursor: 'pointer',
             }}
           >
             <LogOut size={18} />
-            {!collapsed && <span>Sign out</span>}
+            {!collapsed && <span>{t('Sign out')}</span>}
           </button>
         </div>
       </aside>
@@ -235,6 +280,7 @@ function AppContent() {
           <Route path="/funnel" element={<FunnelPage />} />
           <Route path="/widgets" element={<WidgetsPage />} />
           {user.is_admin && <Route path="/users" element={<UsersPage />} />}
+          <Route path="/configuration" element={<ConfigurationPage />} />
         </Routes>
       </main>
     </div>
@@ -275,8 +321,8 @@ function NavLink({
         fontWeight: 500,
         textDecoration: 'none',
         whiteSpace: 'nowrap',
-        color: isActive ? '#1d4ed8' : '#374151',
-        background: isActive ? '#eff6ff' : 'transparent',
+        color: isActive ? 'var(--color-primary-focus)' : 'var(--color-gray-700)',
+        background: isActive ? 'var(--color-primary-light)' : 'transparent',
         boxShadow: isActive ? '0 1px 2px rgba(0, 0, 0, 0.05)' : 'none',
       }}
     >

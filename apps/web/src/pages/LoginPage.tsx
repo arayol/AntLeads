@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { TrendingUp, AlertCircle } from 'lucide-react'
 import { authApi } from '../services/api'
+import { useTranslation } from '../i18n'
 import type { User } from '../types'
 
 export default function LoginPage() {
+  const { t } = useTranslation()
   const queryClient = useQueryClient()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -17,14 +19,14 @@ export default function LoginPage() {
       queryClient.setQueryData(['auth'], user)
     },
     onError: () => {
-      setError('Invalid username or password')
+      setError(t('Invalid username or password'))
     },
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!username.trim() || !password) {
-      setError('Please enter username and password')
+      setError(t('Please enter username and password'))
       return
     }
     loginMutation.mutate()
@@ -37,7 +39,7 @@ export default function LoginPage() {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: '#f9fafb',
+        background: 'var(--color-gray-50)',
         padding: '16px',
       }}
     >
@@ -53,28 +55,35 @@ export default function LoginPage() {
             marginBottom: '8px',
           }}
         >
-          <div className="p-2 bg-blue-50 rounded-lg" style={{ padding: '8px', background: '#eff6ff', borderRadius: '8px' }}>
-            <TrendingUp className="text-blue-600" size={24} color="#2563eb" />
+          <div
+            style={{
+              padding: '8px',
+              background: 'var(--color-primary-light)',
+              borderRadius: '8px',
+              display: 'flex',
+            }}
+          >
+            <TrendingUp size={24} color="var(--color-primary)" />
           </div>
-          <h1 style={{ fontSize: '22px', fontWeight: 700, color: '#111827', margin: 0 }}>
+          <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--color-gray-900)', margin: 0 }}>
             AntLeads
           </h1>
         </div>
-        <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '24px' }}>
-          Sign in to access the dashboard
+        <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginBottom: '24px' }}>
+          {t('Sign in to access the dashboard')}
         </p>
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label" htmlFor="username">
-              Username
+              {t('Username')}
             </label>
             <input
               id="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Your username"
+              placeholder={t('Your username')}
               autoComplete="username"
               autoFocus
             />
@@ -82,14 +91,14 @@ export default function LoginPage() {
 
           <div className="form-group">
             <label className="form-label" htmlFor="password">
-              Password
+              {t('Password')}
             </label>
             <input
               id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Your password"
+              placeholder={t('Your password')}
               autoComplete="current-password"
             />
           </div>
@@ -107,7 +116,7 @@ export default function LoginPage() {
             style={{ width: '100%' }}
             disabled={loginMutation.isPending}
           >
-            {loginMutation.isPending ? 'Signing in...' : 'Sign in'}
+            {loginMutation.isPending ? t('Signing in...') : t('Sign in')}
           </button>
         </form>
       </div>

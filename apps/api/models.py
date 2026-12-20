@@ -96,6 +96,18 @@ class UserORM(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class AppSettingsORM(Base):
+    """Global interface settings (single row, id=1)."""
+
+    __tablename__ = "app_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    logo_data_url = Column(Text, nullable=True)
+    theme = Column(String(10), nullable=False, default="light")
+    language = Column(String(10), nullable=False, default="en")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
 class LeadTagORM(Base):
     """Lead tag ORM model."""
 

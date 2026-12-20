@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { leadsApi } from '../services/api'
 import { Plus, Search } from 'lucide-react'
+import { useTranslation } from '../i18n'
 import type { Lead, LeadStage, LeadSource, ContactInfo } from '../types'
 
 export default function LeadsPage() {
+  const { t } = useTranslation()
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [stageFilter, setStageFilter] = useState<LeadStage | ''>('')
@@ -59,10 +61,10 @@ export default function LeadsPage() {
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">Leads</h1>
+        <h1 className="text-3xl font-bold text-gray-900">{t('Leads')}</h1>
         <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={18} />
-          Add Lead
+          {t('Add Lead')}
         </button>
       </div>
 
@@ -73,7 +75,7 @@ export default function LeadsPage() {
             <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" size={18} />
             <input
               type="text"
-              placeholder="Search leads..."
+              placeholder={t('Search leads...')}
               className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -84,14 +86,14 @@ export default function LeadsPage() {
             value={stageFilter}
             onChange={(e) => setStageFilter(e.target.value as LeadStage | '')}
           >
-            <option value="">All Stages</option>
-            <option value="new">New</option>
-            <option value="contacted">Contacted</option>
-            <option value="qualified">Qualified</option>
-            <option value="proposal">Proposal</option>
-            <option value="negotiation">Negotiation</option>
-            <option value="won">Won</option>
-            <option value="lost">Lost</option>
+            <option value="">{t('All Stages')}</option>
+            <option value="new">{t('new')}</option>
+            <option value="contacted">{t('contacted')}</option>
+            <option value="qualified">{t('qualified')}</option>
+            <option value="proposal">{t('proposal')}</option>
+            <option value="negotiation">{t('negotiation')}</option>
+            <option value="won">{t('won')}</option>
+            <option value="lost">{t('lost')}</option>
           </select>
         </div>
       </div>
@@ -99,7 +101,7 @@ export default function LeadsPage() {
       {/* Leads Table */}
       <div className="card">
         {isLoading ? (
-          <div className="text-center py-12 text-gray-500">Loading...</div>
+          <div className="text-center py-12 text-gray-500">{t('Loading...')}</div>
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -107,25 +109,25 @@ export default function LeadsPage() {
                 <thead className="bg-gray-50 border-b border-gray-200">
                   <tr>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Name
+                      {t('Name')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Company
+                      {t('Company')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Source
+                      {t('Source')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Stage
+                      {t('Stage')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Score
+                      {t('Score')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Value
+                      {t('Value')}
                     </th>
                     <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Tags
+                      {t('Tags')}
                     </th>
                   </tr>
                 </thead>
@@ -143,12 +145,12 @@ export default function LeadsPage() {
                       </td>
                       <td className="px-4 py-3">
                         <span className="text-sm text-gray-600 capitalize">
-                          {lead.source.replace('_', ' ')}
+                          {t(lead.source)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
                         <span className={`badge badge-${getStageColor(lead.stage)}`}>
-                          {lead.stage}
+                          {t(lead.stage)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -189,7 +191,7 @@ export default function LeadsPage() {
             {data && data.total_pages > 1 && (
               <div className="flex items-center justify-between px-4 py-3 border-t border-gray-200 mt-4">
                 <div className="text-sm text-gray-700">
-                  Showing {(page - 1) * 20 + 1} to {Math.min(page * 20, data.total)} of {data.total} leads
+                  {t('Showing {{from}} to {{to}} of {{total}} leads', { from: (page - 1) * 20 + 1, to: Math.min(page * 20, data.total), total: data.total })}
                 </div>
                 <div className="flex gap-2">
                   <button
@@ -197,14 +199,14 @@ export default function LeadsPage() {
                     disabled={page === 1}
                     onClick={() => setPage(page - 1)}
                   >
-                    Previous
+                    {t('Previous')}
                   </button>
                   <button
                     className="btn btn-secondary"
                     disabled={page === data.total_pages}
                     onClick={() => setPage(page + 1)}
                   >
-                    Next
+                    {t('Next')}
                   </button>
                 </div>
               </div>
@@ -218,11 +220,11 @@ export default function LeadsPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style={{ zIndex: 1000 }}>
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <h2 className="text-xl font-semibold text-gray-900">Add New Lead</h2>
+              <h2 className="text-xl font-semibold text-gray-900">{t('Add New Lead')}</h2>
               <button
                 onClick={() => setShowModal(false)}
                 className="modal-close-icon"
-                aria-label="Close modal"
+                aria-label={t('Close modal')}
               >
                 ×
               </button>
@@ -233,7 +235,7 @@ export default function LeadsPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Name <span className="text-red-500">*</span>
+                      {t('Name')} <span className="text-red-500">*</span>
                     </label>
                     <input
                       type="text"
@@ -244,30 +246,30 @@ export default function LeadsPage() {
                   </div>
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Source <span className="text-red-500">*</span>
+                      {t('Source')} <span className="text-red-500">*</span>
                     </label>
                     <select
                       name="source"
                       required
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="web_form">Web Form</option>
-                      <option value="landing_page">Landing Page</option>
-                      <option value="google_ads">Google Ads</option>
-                      <option value="meta_ads">Meta Ads</option>
-                      <option value="tiktok_ads">TikTok Ads</option>
-                      <option value="event">Event</option>
-                      <option value="referral">Referral</option>
-                      <option value="direct">Direct</option>
-                      <option value="import">Import</option>
-                      <option value="other">Other</option>
+                      <option value="web_form">{t('web_form')}</option>
+                      <option value="landing_page">{t('landing_page')}</option>
+                      <option value="google_ads">{t('google_ads')}</option>
+                      <option value="meta_ads">{t('meta_ads')}</option>
+                      <option value="tiktok_ads">{t('tiktok_ads')}</option>
+                      <option value="event">{t('event')}</option>
+                      <option value="referral">{t('referral')}</option>
+                      <option value="direct">{t('direct')}</option>
+                      <option value="import">{t('import')}</option>
+                      <option value="other">{t('other')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Email</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Email')}</label>
                     <input
                       type="email"
                       name="email"
@@ -275,7 +277,7 @@ export default function LeadsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Phone</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Phone')}</label>
                     <input
                       type="tel"
                       name="phone"
@@ -286,7 +288,7 @@ export default function LeadsPage() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Company</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Company')}</label>
                     <input
                       type="text"
                       name="company"
@@ -294,7 +296,7 @@ export default function LeadsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Title')}</label>
                     <input
                       type="text"
                       name="title"
@@ -305,7 +307,7 @@ export default function LeadsPage() {
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Product Interest</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Product Interest')}</label>
                     <input
                       type="text"
                       name="product_interest"
@@ -313,7 +315,7 @@ export default function LeadsPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-1">Estimated Value ($)</label>
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{t('Estimated Value ($)')}</label>
                     <input
                       type="number"
                       name="estimated_value"
@@ -325,7 +327,7 @@ export default function LeadsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('Notes')}</label>
                   <textarea
                     name="notes"
                     rows={3}
@@ -340,14 +342,14 @@ export default function LeadsPage() {
                   onClick={() => setShowModal(false)}
                   className="btn btn-secondary"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={createMutation.isPending}
                 >
-                  {createMutation.isPending ? 'Creating...' : 'Create Lead'}
+                  {createMutation.isPending ? t('Creating...') : t('Create Lead')}
                 </button>
               </div>
             </form>

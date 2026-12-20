@@ -2,9 +2,11 @@ import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { tasksApi, leadsApi } from '../services/api'
 import { Plus, CheckSquare } from 'lucide-react'
+import { useTranslation } from '../i18n'
 import type { Task, TaskStatus, TaskType, TaskPriority, Lead } from '../types'
 
 export default function TasksPage() {
+  const { t, locale } = useTranslation()
   const [statusFilter, setStatusFilter] = useState<TaskStatus | ''>('')
   const [showModal, setShowModal] = useState(false)
 
@@ -54,10 +56,10 @@ export default function TasksPage() {
   return (
     <div className="container mx-auto px-4 py-8">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-3xl font-bold text-gray-900">Tasks</h1>
+        <h1 className="text-3xl font-bold text-gray-900">{t('Tasks')}</h1>
         <button className="btn btn-primary" onClick={() => setShowModal(true)}>
           <Plus size={18} />
-          Add Task
+          {t('Add Task')}
         </button>
       </div>
 
@@ -68,18 +70,18 @@ export default function TasksPage() {
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value as TaskStatus | '')}
         >
-          <option value="">All Statuses</option>
-          <option value="pending">Pending</option>
-          <option value="in_progress">In Progress</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
+          <option value="">{t('All Statuses')}</option>
+          <option value="pending">{t('pending')}</option>
+          <option value="in_progress">{t('in_progress')}</option>
+          <option value="completed">{t('completed')}</option>
+          <option value="cancelled">{t('cancelled')}</option>
         </select>
       </div>
 
       {/* Tasks List */}
       <div className="space-y-3">
         {isLoading ? (
-          <div className="card text-center py-12 text-gray-500">Loading...</div>
+          <div className="card text-center py-12 text-gray-500">{t('Loading...')}</div>
         ) : data?.tasks && data.tasks.length > 0 ? (
           data.tasks.map((task: Task) => (
             <div key={task.id} className="card hover:shadow-md transition-shadow">
@@ -97,19 +99,18 @@ export default function TasksPage() {
                       <p className="text-sm text-gray-600 mb-2">{task.description}</p>
                     )}
                     <div className="flex items-center gap-3 text-xs text-gray-500">
-                      <span className="capitalize">{task.task_type.replace('_', ' ')}</span>
-                      {task.due_date && (
-                        <span>Due: {new Date(task.due_date).toLocaleDateString()}</span>
-                      )}
+                      <span className="capitalize">{t(normalizeEnumKey(task.task_type))}</span>
+                      {task.due_date &&
+                        t('Due: {{date}}', { date: new Date(task.due_date).toLocaleDateString(locale) })}
                     </div>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <span className={`badge badge-${getStatusColor(task.status)}`}>
-                    {task.status.replace('_', ' ')}
+                    {t(normalizeEnumKey(task.status))}
                   </span>
                   <span className={`badge badge-${getPriorityColor(task.priority)}`}>
-                    {task.priority}
+                    {t(normalizeEnumKey(task.priority))}
                   </span>
                 </div>
               </div>
@@ -118,7 +119,7 @@ export default function TasksPage() {
         ) : (
           <div className="card text-center py-12 text-gray-500">
             <CheckSquare className="mx-auto mb-2" size={32} />
-            <p>No tasks found</p>
+            <p>{t('No tasks found')}</p>
           </div>
         )}
       </div>
@@ -128,11 +129,11 @@ export default function TasksPage() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4" style={{ zIndex: 1000 }}>
           <div className="bg-white rounded-lg shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between p-6 border-b border-gray-200">
-              <h2 className="text-xl font-semibold text-gray-900">Add New Task</h2>
+              <h2 className="text-xl font-semibold text-gray-900">{t('Add New Task')}</h2>
               <button
                 onClick={() => setShowModal(false)}
                 className="modal-close-icon"
-                aria-label="Close modal"
+                aria-label={t('Close modal')}
               >
                 ×
               </button>
@@ -142,17 +143,17 @@ export default function TasksPage() {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Lead <span className="text-red-500">*</span>
+                    {t('Lead')} <span className="text-red-500">*</span>
                   </label>
                   <select
                     name="lead_id"
                     required
                     className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                   >
-                    <option value="">Select a lead</option>
+                    <option value="">{t('Select a lead')}</option>
                     {leadsData?.leads.map((lead: Lead) => (
                       <option key={lead.id} value={lead.id}>
-                        {lead.name} - {lead.contact_info.company || 'No Company'}
+                        {lead.name} - {lead.contact_info.company || t('No Company')}
                       </option>
                     ))}
                   </select>
@@ -160,7 +161,7 @@ export default function TasksPage() {
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 mb-1">
-                    Title <span className="text-red-500">*</span>
+                    {t('Title')} <span className="text-red-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -171,7 +172,7 @@ export default function TasksPage() {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('Description')}</label>
                   <textarea
                     name="description"
                     rows={3}
@@ -182,27 +183,27 @@ export default function TasksPage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Task Type <span className="text-red-500">*</span>
+                      {t('Task Type')} <span className="text-red-500">*</span>
                     </label>
                     <select
                       name="task_type"
                       required
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="call">Call</option>
-                      <option value="email">Email</option>
-                      <option value="meeting">Meeting</option>
-                      <option value="follow_up">Follow Up</option>
-                      <option value="demo">Demo</option>
-                      <option value="proposal">Proposal</option>
-                      <option value="reminder">Reminder</option>
-                      <option value="other">Other</option>
+                      <option value="call">{t('call')}</option>
+                      <option value="email">{t('email')}</option>
+                      <option value="meeting">{t('meeting')}</option>
+                      <option value="follow_up">{t('follow_up')}</option>
+                      <option value="demo">{t('demo')}</option>
+                      <option value="proposal">{t('proposal')}</option>
+                      <option value="reminder">{t('reminder')}</option>
+                      <option value="other">{t('other')}</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 mb-1">
-                      Priority <span className="text-red-500">*</span>
+                      {t('Priority')} <span className="text-red-500">*</span>
                     </label>
                     <select
                       name="priority"
@@ -210,16 +211,16 @@ export default function TasksPage() {
                       defaultValue="medium"
                       className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
                     >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
+                      <option value="low">{t('low')}</option>
+                      <option value="medium">{t('medium')}</option>
+                      <option value="high">{t('high')}</option>
+                      <option value="urgent">{t('urgent')}</option>
                     </select>
                   </div>
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-1">Due Date</label>
+                  <label className="block text-sm font-medium text-gray-700 mb-1">{t('Due Date')}</label>
                   <input
                     type="datetime-local"
                     name="due_date"
@@ -234,14 +235,14 @@ export default function TasksPage() {
                   onClick={() => setShowModal(false)}
                   className="btn btn-secondary"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
                 <button
                   type="submit"
                   className="btn btn-primary"
                   disabled={createMutation.isPending}
                 >
-                  {createMutation.isPending ? 'Creating...' : 'Create Task'}
+                  {createMutation.isPending ? t('Creating...') : t('Create Task')}
                 </button>
               </div>
             </form>
@@ -270,4 +271,8 @@ function getPriorityColor(priority: string): string {
     urgent: 'danger',
   }
   return colors[priority] || 'gray'
+}
+
+function normalizeEnumKey(value: string): string {
+  return value.split('.').pop()?.toLowerCase() ?? value.toLowerCase()
 }

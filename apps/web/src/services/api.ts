@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { Lead, LeadStats, FunnelData, Task, User } from '../types'
+import type { AppSettings, Lead, LeadStats, FunnelData, Task, User } from '../types'
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -39,6 +39,18 @@ export const authApi = {
       current_password: currentPassword,
       new_password: newPassword,
     })
+  },
+}
+
+export const settingsApi = {
+  get: async () => {
+    const { data } = await api.get<AppSettings>('/settings')
+    return data
+  },
+
+  update: async (updates: Partial<AppSettings>) => {
+    const { data } = await api.patch<AppSettings>('/settings', updates)
+    return data
   },
 }
 

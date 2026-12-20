@@ -13,7 +13,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from apps.api.config import settings
 from apps.api.database import AsyncSessionLocal, engine, init_db
 from apps.api.models import UserORM
-from apps.api.routes import admin, auth, automation, funnel, leads, tasks, widgets
+from apps.api.routes import admin, auth, automation, funnel, leads, settings as settings_routes, tasks, widgets
 from apps.api.security import hash_password
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -88,11 +88,13 @@ app = FastAPI(
 )
 
 
-def is_public_path(path: str) -> bool:
+def is_public_path(path: str, method: str = "GET") -> bool:
     """Return True if the request path does not require authentication."""
     if not path.startswith("/api/v1/"):
         return True
     if path in PUBLIC_API_PATHS:
+        return True
+    if path == "/api/v1/settings" and method == "GET":
         return True
     return bool(PUBLIC_WIDGET_PATH_RE.match(path))
 
@@ -104,7 +106,7 @@ async def require_authentication(request, call_next):
     if (
         request.method == "OPTIONS"
         or not settings.AUTH_ENABLED
-        or is_public_path(path)
+        or is_public_path(path, request.method)
         or request.session.get("user_id")
     ):
         return await call_next(request)
@@ -131,6 +133,7 @@ app.add_middleware(
 # Include routers
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
+app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
 app.include_router(leads.router, prefix="/api/v1/leads", tags=["leads"])
 app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
 app.include_router(funnel.router, prefix="/api/v1/funnel", tags=["funnel"])

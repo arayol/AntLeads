@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { useTranslation } from '../i18n'
 
 interface ModalProps {
   title: string
@@ -7,6 +8,8 @@ interface ModalProps {
 }
 
 export default function Modal({ title, onClose, children }: ModalProps) {
+  const { t } = useTranslation()
+
   return (
     <div
       onClick={onClose}
@@ -24,7 +27,7 @@ export default function Modal({ title, onClose, children }: ModalProps) {
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: 'white',
+          background: 'var(--color-surface)',
           borderRadius: '12px',
           padding: '24px',
           width: '100%',
@@ -42,20 +45,20 @@ export default function Modal({ title, onClose, children }: ModalProps) {
             marginBottom: '16px',
           }}
         >
-          <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#111827', margin: 0 }}>
+          <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--color-gray-900)', margin: 0 }}>
             {title}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={t('Close')}
             style={{
               background: 'none',
               border: 'none',
               fontSize: '24px',
               lineHeight: 1,
               cursor: 'pointer',
-              color: '#6b7280',
+              color: 'var(--color-gray-500)',
             }}
           >
             &times;

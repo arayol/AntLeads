@@ -2,11 +2,13 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, Shield, User as UserIcon, AlertCircle, KeyRound } from 'lucide-react'
 import { adminApi, authApi } from '../services/api'
+import { useTranslation } from '../i18n'
 import type { User } from '../types'
 import Modal from '../components/Modal'
 import ChangePasswordModal from '../components/ChangePasswordModal'
 
 export default function UsersPage() {
+  const { t, locale } = useTranslation()
   const queryClient = useQueryClient()
   const [showCreate, setShowCreate] = useState(false)
   const [resetTarget, setResetTarget] = useState<User | null>(null)
@@ -29,7 +31,7 @@ export default function UsersPage() {
   const handleError = (err: unknown) => {
     const detail =
       (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-      'Operation not allowed'
+      t('Operation not allowed')
     setError(detail)
   }
 
@@ -61,7 +63,7 @@ export default function UsersPage() {
   })
 
   const handleDelete = (user: User) => {
-    if (window.confirm(`Delete user "${user.username}"?`)) {
+    if (window.confirm(t('Delete user "{{username}}"?', { username: user.username }))) {
       deleteUser.mutate(user)
     }
   }
@@ -79,9 +81,9 @@ export default function UsersPage() {
         }}
       >
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Users</h1>
-          <p style={{ color: '#6b7280', fontSize: '14px', marginTop: '4px' }}>
-            Manage who can access AntLeads
+          <h1 className="text-3xl font-bold text-gray-900">{t('Users')}</h1>
+          <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginTop: '4px' }}>
+            {t('Manage who can access AntLeads')}
           </p>
         </div>
         <button
@@ -91,7 +93,7 @@ export default function UsersPage() {
           onClick={() => setShowCreate(true)}
         >
           <Plus size={18} />
-          New user
+          {t('New user')}
         </button>
       </div>
 
@@ -101,9 +103,9 @@ export default function UsersPage() {
           style={{
             marginBottom: '16px',
             padding: '10px 12px',
-            background: '#fef2f2',
+            background: 'var(--color-danger-bg)',
             borderRadius: '8px',
-            border: '1px solid #fecaca',
+            border: '1px solid var(--color-danger)',
           }}
         >
           <AlertCircle size={16} />
@@ -113,30 +115,44 @@ export default function UsersPage() {
 
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {isLoading ? (
-          <div className="text-center py-12 text-gray-500" style={{ padding: '48px', textAlign: 'center' }}>
-            Loading...
+          <div
+            className="text-center py-12 text-gray-500"
+            style={{ padding: '48px', textAlign: 'center' }}
+          >
+            {t('Loading...')}
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid #e5e7eb', textAlign: 'left', color: '#6b7280' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Username</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Role</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Created at</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
+                <tr
+                  style={{
+                    borderBottom: '1px solid var(--color-gray-200)',
+                    textAlign: 'left',
+                    color: 'var(--color-gray-500)',
+                  }}
+                >
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>{t('Username')}</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>{t('Role')}</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>{t('Status')}</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>{t('Created at')}</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>
+                    {t('Actions')}
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {users.map((user) => {
                   const isSelf = user.id === currentUser?.id
                   return (
-                    <tr key={user.id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                      <td style={{ padding: '12px 16px', fontWeight: 500, color: '#111827' }}>
+                    <tr key={user.id} style={{ borderBottom: '1px solid var(--color-gray-100)' }}>
+                      <td style={{ padding: '12px 16px', fontWeight: 500, color: 'var(--color-gray-900)' }}>
                         {user.username}
                         {isSelf && (
-                          <span style={{ color: '#6b7280', fontWeight: 400 }}> (you)</span>
+                          <span style={{ color: 'var(--color-gray-500)', fontWeight: 400 }}>
+                            {' '}
+                            {t('(you)')}
+                          </span>
                         )}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
@@ -149,12 +165,16 @@ export default function UsersPage() {
                             borderRadius: '999px',
                             fontSize: '12px',
                             fontWeight: 600,
-                            background: user.is_admin ? '#eff6ff' : '#f3f4f6',
-                            color: user.is_admin ? '#1d4ed8' : '#374151',
+                            background: user.is_admin
+                              ? 'var(--color-primary-light)'
+                              : 'var(--color-gray-100)',
+                            color: user.is_admin
+                              ? 'var(--color-primary-focus)'
+                              : 'var(--color-gray-700)',
                           }}
                         >
                           {user.is_admin ? <Shield size={12} /> : <UserIcon size={12} />}
-                          {user.is_admin ? 'Admin' : 'User'}
+                          {user.is_admin ? t('Admin') : t('User')}
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px' }}>
@@ -165,18 +185,33 @@ export default function UsersPage() {
                             borderRadius: '999px',
                             fontSize: '12px',
                             fontWeight: 600,
-                            background: user.is_active === false ? '#fef2f2' : '#ecfdf5',
-                            color: user.is_active === false ? '#b91c1c' : '#047857',
+                            background:
+                              user.is_active === false
+                                ? 'var(--color-danger-bg)'
+                                : 'var(--color-success-bg)',
+                            color:
+                              user.is_active === false
+                                ? 'var(--color-danger)'
+                                : 'var(--color-success)',
                           }}
                         >
-                          {user.is_active === false ? 'Inactive' : 'Active'}
+                          {user.is_active === false ? t('Inactive') : t('Active')}
                         </span>
                       </td>
-                      <td style={{ padding: '12px 16px', color: '#6b7280' }}>
-                        {user.created_at ? new Date(user.created_at + 'Z').toLocaleDateString('en-US') : '-'}
+                      <td style={{ padding: '12px 16px', color: 'var(--color-gray-500)' }}>
+                        {user.created_at
+                          ? new Date(user.created_at + 'Z').toLocaleDateString(locale)
+                          : '-'}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
-                        <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '6px',
+                            justifyContent: 'flex-end',
+                            flexWrap: 'wrap',
+                          }}
+                        >
                           <button
                             type="button"
                             className="btn btn-secondary"
@@ -186,7 +221,7 @@ export default function UsersPage() {
                             }
                           >
                             <KeyRound size={14} style={{ marginRight: '4px' }} />
-                            {isSelf ? 'Password' : 'Reset password'}
+                            {isSelf ? t('Password') : t('Reset password')}
                           </button>
                           <button
                             type="button"
@@ -195,7 +230,7 @@ export default function UsersPage() {
                             disabled={toggleAdmin.isPending}
                             onClick={() => toggleAdmin.mutate(user)}
                           >
-                            {user.is_admin ? 'Remove admin' : 'Make admin'}
+                            {user.is_admin ? t('Remove admin') : t('Make admin')}
                           </button>
                           <button
                             type="button"
@@ -204,16 +239,20 @@ export default function UsersPage() {
                             disabled={toggleActive.isPending}
                             onClick={() => toggleActive.mutate(user)}
                           >
-                            {user.is_active === false ? 'Activate' : 'Deactivate'}
+                            {user.is_active === false ? t('Activate') : t('Deactivate')}
                           </button>
                           <button
                             type="button"
                             className="btn btn-secondary"
-                            style={{ padding: '6px 10px', fontSize: '13px', color: '#b91c1c' }}
+                            style={{
+                              padding: '6px 10px',
+                              fontSize: '13px',
+                              color: 'var(--color-danger)',
+                            }}
                             disabled={deleteUser.isPending}
                             onClick={() => handleDelete(user)}
                           >
-                            Delete
+                            {t('Delete')}
                           </button>
                         </div>
                       </td>
@@ -257,6 +296,7 @@ export default function UsersPage() {
 }
 
 function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+  const { t } = useTranslation()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [isAdmin, setIsAdmin] = useState(false)
@@ -268,8 +308,8 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Could not create user'
-      setError(typeof detail === 'string' ? detail : 'Invalid data')
+        t('Could not create user')
+      setError(typeof detail === 'string' ? detail : t('Invalid data'))
     },
   })
 
@@ -277,22 +317,22 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     e.preventDefault()
     setError('')
     if (username.trim().length < 3) {
-      setError('Username must be at least 3 characters')
+      setError(t('Username must be at least 3 characters'))
       return
     }
     if (password.length < 8) {
-      setError('Password must be at least 8 characters')
+      setError(t('Password must be at least 8 characters'))
       return
     }
     createMutation.mutate()
   }
 
   return (
-    <Modal title="New user" onClose={onClose}>
+    <Modal title={t('New user')} onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="new-username">
-            Username
+            {t('Username')}
           </label>
           <input
             id="new-username"
@@ -305,7 +345,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         </div>
         <div className="form-group">
           <label className="form-label" htmlFor="new-user-password">
-            Password
+            {t('Password')}
           </label>
           <input
             id="new-user-password"
@@ -314,7 +354,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
           />
-          <p className="form-hint">At least 8 characters</p>
+          <p className="form-hint">{t('At least 8 characters')}</p>
         </div>
         <label
           style={{
@@ -322,13 +362,13 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             alignItems: 'center',
             gap: '8px',
             fontSize: '14px',
-            color: '#374151',
+            color: 'var(--color-gray-700)',
             marginBottom: '16px',
             cursor: 'pointer',
           }}
         >
           <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} />
-          Administrator
+          {t('Administrator')}
         </label>
 
         {error && (
@@ -340,10 +380,10 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={createMutation.isPending}>
-            {createMutation.isPending ? 'Creating...' : 'Create'}
+            {createMutation.isPending ? t('Creating...') : t('Create')}
           </button>
         </div>
       </form>
@@ -360,6 +400,7 @@ function ResetPasswordModal({
   onClose: () => void
   onDone: () => void
 }) {
+  const { t } = useTranslation()
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState('')
@@ -370,8 +411,8 @@ function ResetPasswordModal({
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Could not reset password'
-      setError(typeof detail === 'string' ? detail : 'Invalid data')
+        t('Could not reset password')
+      setError(typeof detail === 'string' ? detail : t('Invalid data'))
     },
   })
 
@@ -379,22 +420,22 @@ function ResetPasswordModal({
     e.preventDefault()
     setError('')
     if (password.length < 8) {
-      setError('Password must be at least 8 characters')
+      setError(t('Password must be at least 8 characters'))
       return
     }
     if (password !== confirmPassword) {
-      setError('Password confirmation does not match')
+      setError(t('Password confirmation does not match'))
       return
     }
     resetMutation.mutate()
   }
 
   return (
-    <Modal title={`Reset password for ${user.username}`} onClose={onClose}>
+    <Modal title={t('Reset password for {{username}}', { username: user.username })} onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="reset-password">
-            New password
+            {t('New password')}
           </label>
           <input
             id="reset-password"
@@ -404,12 +445,12 @@ function ResetPasswordModal({
             autoComplete="new-password"
             autoFocus
           />
-          <p className="form-hint">At least 8 characters</p>
+          <p className="form-hint">{t('At least 8 characters')}</p>
         </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="confirm-reset-password">
-            Confirm new password
+            {t('Confirm new password')}
           </label>
           <input
             id="confirm-reset-password"
@@ -429,10 +470,10 @@ function ResetPasswordModal({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Cancel
+            {t('Cancel')}
           </button>
           <button type="submit" className="btn btn-primary" disabled={resetMutation.isPending}>
-            {resetMutation.isPending ? 'Saving...' : 'Reset'}
+            {resetMutation.isPending ? t('Saving...') : t('Reset')}
           </button>
         </div>
       </form>
