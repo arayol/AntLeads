@@ -22,12 +22,12 @@ router = APIRouter()
 
 class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    expires_in_days: Optional[int] = Field(default=None, ge=0, le=3650)
     rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
 
 
 class RotateKeyRequest(BaseModel):
-    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    expires_in_days: Optional[int] = Field(default=None, ge=0, le=3650)
 
 
 class VerifyKeyRequest(BaseModel):

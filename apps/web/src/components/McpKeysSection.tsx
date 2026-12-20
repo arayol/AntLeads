@@ -76,7 +76,19 @@ function statusLabel(status: McpApiKeyItem['status']): string {
 
 function errorDetail(error: unknown, fallback: string): string {
   const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
-  return typeof detail === 'string' && detail.trim() ? detail : fallback
+  if (typeof detail === 'string' && detail.trim()) return detail
+  if (Array.isArray(detail)) {
+    const messages = detail
+      .map((item) => {
+        if (!item || typeof item !== 'object') return ''
+        const entry = item as { loc?: unknown[]; msg?: string }
+        const field = Array.isArray(entry.loc) && entry.loc.length > 1 ? ` (${entry.loc.slice(1).join('.')})` : ''
+        return `${entry.msg ?? 'Valor inválido'}${field}`
+      })
+      .filter(Boolean)
+    if (messages.length) return messages.join('; ')
+  }
+  return fallback
 }
 
 export default function McpKeysSection() {
@@ -100,7 +112,8 @@ export default function McpKeysSection() {
     mutationFn: () =>
       mcpApi.createKey({
         name,
-        expires_in_days: expiresInDays ? Number(expiresInDays) : null,
+        expires_in_days:
+          expiresInDays && expiresInDays !== '0' ? Number(expiresInDays) : null,
         rate_limit_per_minute: Math.max(1, Number(rateLimit) || 60),
       }),
     onSuccess: (data) => {
