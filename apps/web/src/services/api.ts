@@ -268,3 +268,37 @@ export const dataApi = {
     return data
   },
 }
+
+export interface McpApiKeyItem {
+  id: string
+  name: string
+  prefix: string
+  rate_limit_per_minute: number
+  created_at: string | null
+  expires_at: string | null
+  last_used_at: string | null
+  revoked_at: string | null
+  status: 'active' | 'expired' | 'revoked'
+}
+
+export const mcpApi = {
+  listKeys: async () => {
+    const { data } = await api.get<{ keys: McpApiKeyItem[] }>('/mcp/keys')
+    return data.keys
+  },
+
+  createKey: async (payload: { name: string; expires_in_days?: number | null; rate_limit_per_minute: number }) => {
+    const { data } = await api.post<{ key: McpApiKeyItem; token: string }>('/mcp/keys', payload)
+    return data
+  },
+
+  rotateKey: async (id: string, payload: { expires_in_days?: number | null } = {}) => {
+    const { data } = await api.post<{ key: McpApiKeyItem; token: string }>(`/mcp/keys/${id}/rotate`, payload)
+    return data
+  },
+
+  revokeKey: async (id: string) => {
+    const { data } = await api.post<{ key: McpApiKeyItem }>(`/mcp/keys/${id}/revoke`)
+    return data.key
+  },
+}

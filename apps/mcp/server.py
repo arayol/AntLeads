@@ -1,4 +1,5 @@
 """AntLeads MCP server (stdio and Streamable HTTP)."""
+import asyncio
 import os
 import secrets
 from typing import Any, Optional
@@ -8,7 +9,7 @@ from mcp.server import MCPServer
 from starlette.responses import JSONResponse
 
 from apps.mcp import service
-from apps.mcp.client import AntLeadsClient
+from apps.mcp.client import AntLeadsClient, AntLeadsError
 
 mcp = MCPServer(
     "AntLeads",
@@ -153,11 +154,34 @@ def list_lead_options() -> dict[str, Any]:
 
 
 class BearerAuthMiddleware:
-    """Require a static Bearer token on every HTTP request."""
+    """Require a static or individual Bearer token on every HTTP request."""
 
-    def __init__(self, app, token: str):
+    def __init__(
+        self,
+        app,
+        token: str = "",
+        client: Optional[AntLeadsClient] = None,
+    ):
         self.app = app
         self.token = token
+        self.client = client
+
+    async def _is_valid(self, provided: str) -> tuple[bool, int, str]:
+        if not provided:
+            return False, 401, "Missing Authorization Bearer token."
+        if self.token and secrets.compare_digest(provided, self.token):
+            return True, 200, ""
+        if self.client is None:
+            return False, 401, "Invalid Authorization Bearer token."
+        try:
+            await asyncio.to_thread(self.client.verify_mcp_key, provided)
+            return True, 200, ""
+        except AntLeadsError as exc:
+            status = exc.status_code if exc.status_code in (401, 403, 429) else 503
+            message = str(exc)
+            if ":" in message:
+                message = message.split(":", 1)[1].strip()
+            return False, status, message
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -167,24 +191,25 @@ class BearerAuthMiddleware:
             }
             header = headers.get("authorization", "")
             provided = header[7:].strip() if header.lower().startswith("bearer ") else ""
-            if not self.token or not provided or not secrets.compare_digest(provided, self.token):
+            valid, status, detail = await self._is_valid(provided)
+            if not valid:
+                response_headers = {"WWW-Authenticate": "Bearer"}
+                if status == 429:
+                    response_headers["Retry-After"] = "60"
                 response = JSONResponse(
-                    {
-                        "error": "unauthorized",
-                        "detail": "Missing or invalid Authorization Bearer token.",
-                    },
-                    status_code=401,
-                    headers={"WWW-Authenticate": "Bearer"},
+                    {"error": "unauthorized" if status != 429 else "rate_limited", "detail": detail},
+                    status_code=status,
+                    headers=response_headers,
                 )
                 await response(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 
 
-def create_http_app(token: str):
-    """Build the Streamable HTTP ASGI app protected by a Bearer token."""
+def create_http_app(token: str, client: Optional[AntLeadsClient] = None):
+    """Build the Streamable HTTP ASGI app protected by static or individual Bearer tokens."""
     inner_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
-    return BearerAuthMiddleware(inner_app, token)
+    return BearerAuthMiddleware(inner_app, token, client)
 
 
 def main() -> None:
@@ -195,7 +220,7 @@ def main() -> None:
     host = os.environ.get("MCP_HOST", "0.0.0.0")
     port = int(os.environ.get("MCP_PORT", "8001"))
     token = os.environ.get("MCP_ACCESS_TOKEN", "")
-    app = create_http_app(token)
+    app = create_http_app(token, AntLeadsClient())
     uvicorn.run(app, host=host, port=port, log_level="info")
 
 

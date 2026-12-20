@@ -10,6 +10,10 @@ from typing import Any, Optional
 class AntLeadsError(RuntimeError):
     """Raised when the AntLeads API returns an error."""
 
+    def __init__(self, message: str, status_code: Optional[int] = None):
+        super().__init__(message)
+        self.status_code = status_code
+
 
 class AntLeadsClient:
     """Small synchronous REST client for the lead API."""
@@ -49,7 +53,7 @@ class AntLeadsClient:
                 detail = parsed.get("detail", detail)
             except json.JSONDecodeError:
                 pass
-            raise AntLeadsError(f"AntLeads API error ({exc.code}): {detail}") from exc
+            raise AntLeadsError(f"AntLeads API error ({exc.code}): {detail}", status_code=exc.code) from exc
         except urllib.error.URLError as exc:
             raise AntLeadsError(f"Could not reach AntLeads API at {self.base_url}: {exc.reason}") from exc
 
@@ -131,3 +135,6 @@ class AntLeadsClient:
 
     def get_stats(self) -> dict:
         return self._request("GET", "/leads/stats/overview")
+
+    def verify_mcp_key(self, token: str) -> dict:
+        return self._request("POST", "/mcp/verify", payload={"token": token})

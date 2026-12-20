@@ -241,13 +241,24 @@ function statusLabel(status: PreviewRow['status']): string {
   return TEXT.statusError
 }
 
-export default function DataSection({ isAdmin }: { isAdmin: boolean }) {
+export default function DataSection({
+  isAdmin,
+  showHeader = true,
+}: {
+  isAdmin: boolean
+  showHeader?: boolean
+}) {
   return (
-    <section className="ld-section" aria-labelledby="ld-data-title">
-      <div className="ld-section-header">
-        <h2 id="ld-data-title">{TEXT.title}</h2>
-        <p>{TEXT.subtitle}</p>
-      </div>
+    <section
+      className={`ld-section${showHeader ? '' : ' ld-embedded'}`}
+      aria-labelledby={showHeader ? 'ld-data-title' : undefined}
+    >
+      {showHeader && (
+        <div className="ld-section-header">
+          <h2 id="ld-data-title">{TEXT.title}</h2>
+          <p>{TEXT.subtitle}</p>
+        </div>
+      )}
       {!isAdmin && (
         <div className="ld-alert ld-alert-warning" role="alert">
           {TEXT.adminOnly}

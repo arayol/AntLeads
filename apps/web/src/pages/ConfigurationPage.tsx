@@ -6,6 +6,8 @@ import { useSettings } from '../settings'
 import { useTranslation, type Theme } from '../i18n'
 import type { AppSettings, User } from '../types'
 import DataSection from '../components/DataSection'
+import McpKeysSection from '../components/McpKeysSection'
+import '../configuration.css'
 
 const MAX_LOGO_BYTES = 512 * 1024
 const ALLOWED_LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp']
@@ -17,6 +19,7 @@ export default function ConfigurationPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  const [activeTab, setActiveTab] = useState<'customization' | 'data' | 'integrations' | 'mcp'>('customization')
 
   const { data: currentUser } = useQuery<User>({
     queryKey: ['auth'],
@@ -86,13 +89,58 @@ export default function ConfigurationPage() {
     cursor: 'pointer',
   })
 
+  const tabs = [
+    { key: 'customization', label: t('Customization') },
+    { key: 'data', label: t('Data') },
+    { key: 'integrations', label: t('Integrations') },
+    { key: 'mcp', label: 'MCP' },
+  ] as const
+
+  const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return
+    event.preventDefault()
+    let nextIndex = index
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % tabs.length
+    if (event.key === 'ArrowLeft') nextIndex = (index - 1 + tabs.length) % tabs.length
+    if (event.key === 'Home') nextIndex = 0
+    if (event.key === 'End') nextIndex = tabs.length - 1
+    setActiveTab(tabs[nextIndex].key)
+    document.getElementById(`config-tab-${tabs[nextIndex].key}`)?.focus()
+  }
+
   return (
-    <div className="container mx-auto px-4 py-8" style={{ maxWidth: '880px' }}>
+    <div className="container mx-auto px-4 py-8" style={{ maxWidth: '1080px' }}>
       <h1 className="text-3xl font-bold text-gray-900">{t('Configuration')}</h1>
-      <p style={{ color: 'var(--color-gray-500)', marginTop: '4px', marginBottom: '24px' }}>
+      <p style={{ color: 'var(--color-gray-500)', marginTop: '4px', marginBottom: '20px' }}>
         {t('Customize the AntLeads interface')}
       </p>
 
+      <div className="config-tabs" role="tablist" aria-label={t('Configuration')}>
+        {tabs.map((tab, index) => (
+          <button
+            key={tab.key}
+            id={`config-tab-${tab.key}`}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.key}
+            aria-controls={`config-panel-${tab.key}`}
+            tabIndex={activeTab === tab.key ? 0 : -1}
+            className={`config-tab${activeTab === tab.key ? ' active' : ''}`}
+            onClick={() => setActiveTab(tab.key)}
+            onKeyDown={(event) => handleTabKeyDown(event, index)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === 'customization' && (
+        <div
+          id="config-panel-customization"
+          role="tabpanel"
+          aria-labelledby="config-tab-customization"
+          className="config-panel"
+        >
       {saved && (
         <div
           style={{
@@ -278,7 +326,86 @@ export default function ConfigurationPage() {
         </select>
       </div>
 
-      <DataSection isAdmin={currentUser?.is_admin === true} />
+        </div>
+      )}
+
+      {activeTab === 'data' && (
+        <div
+          id="config-panel-data"
+          role="tabpanel"
+          aria-labelledby="config-tab-data"
+          className="config-panel"
+        >
+          <DataSection isAdmin={currentUser?.is_admin === true} showHeader={false} />
+        </div>
+      )}
+
+      {activeTab === 'integrations' && (
+        <div
+          id="config-panel-integrations"
+          role="tabpanel"
+          aria-labelledby="config-tab-integrations"
+          className="config-panel"
+        >
+          <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginBottom: '16px' }}>
+            {t('Connect AntLeads to other tools and channels.')}
+          </p>
+          <div className="config-integration-grid">
+            <div className="card">
+              <h2 className="text-lg font-semibold text-gray-900">
+                {t('Lead capture widget')}
+              </h2>
+              <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', margin: '8px 0 16px' }}>
+                {t('Embeddable form to collect leads on any website.')}
+              </p>
+              <a className="btn btn-secondary" href="/widgets">
+                {t('Open widgets')}
+              </a>
+            </div>
+            <div className="card">
+              <h2 className="text-lg font-semibold text-gray-900">
+                {t('MCP server')}
+              </h2>
+              <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', margin: '8px 0 16px' }}>
+                {t('Connect AI clients such as Claude and Gemini to update leads.')}
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setActiveTab('mcp')}
+              >
+                {t('Manage MCP keys')}
+              </button>
+            </div>
+            <div className="card">
+              <h2 className="text-lg font-semibold text-gray-900">
+                {t('Data export and import')}
+              </h2>
+              <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', margin: '8px 0 16px' }}>
+                {t('Export or import leads as CSV or JSON.')}
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setActiveTab('data')}
+              >
+                {t('Open data settings')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'mcp' && (
+        <div
+          id="config-panel-mcp"
+          role="tabpanel"
+          aria-labelledby="config-tab-mcp"
+          className="config-panel"
+        >
+          <McpKeysSection />
+        </div>
+      )}
     </div>
   )
 }

@@ -135,6 +135,23 @@ class DataTransferLogORM(Base):
     result = Column(Text, nullable=True)
 
 
+class McpApiKeyORM(Base):
+    """Individual MCP/API key (hashed at rest)."""
+
+    __tablename__ = "mcp_api_keys"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name = Column(String(100), nullable=False)
+    token_hash = Column(String(64), nullable=False, unique=True, index=True)
+    token_prefix = Column(String(24), nullable=False)
+    rate_limit_per_minute = Column(Integer, nullable=False, default=60)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    expires_at = Column(DateTime, nullable=True)
+    last_used_at = Column(DateTime, nullable=True)
+    revoked_at = Column(DateTime, nullable=True)
+
+
 class AppSettingsORM(Base):
     """Global interface settings (single row, id=1)."""
 

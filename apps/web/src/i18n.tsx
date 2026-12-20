@@ -271,6 +271,24 @@ const translations: Record<Language, Record<string, string>> = {
     follow_up: 'Acompanhamento',
     demo: 'Demonstração',
     reminder: 'Lembrete',
+    Customization: 'Customização',
+    Data: 'Dados',
+    Integrations: 'Integrações',
+    MCP: 'MCP',
+    'Connect AntLeads to other tools and channels.':
+      'Conecte o AntLeads a outras ferramentas e canais.',
+    'Lead capture widget': 'Widget de captura de leads',
+    'Embeddable form to collect leads on any website.':
+      'Formulário incorporável para capturar leads em qualquer site.',
+    'Open widgets': 'Abrir Widgets',
+    'MCP server': 'Servidor MCP',
+    'Connect AI clients such as Claude and Gemini to update leads.':
+      'Conecte clientes de IA como Claude e Gemini para atualizar leads.',
+    'Manage MCP keys': 'Gerenciar chaves MCP',
+    'Data export and import': 'Exportação e importação de dados',
+    'Export or import leads as CSV or JSON.':
+      'Exporte ou importe leads em CSV ou JSON.',
+    'Open data settings': 'Abrir Dados',
     // Configuration
     'Customize the AntLeads interface': 'Personalize a interface do AntLeads',
     Logo: 'Logotipo',
@@ -555,6 +573,24 @@ const translations: Record<Language, Record<string, string>> = {
     follow_up: 'Seguimiento',
     demo: 'Demostración',
     reminder: 'Recordatorio',
+    Customization: 'Personalización',
+    Data: 'Datos',
+    Integrations: 'Integraciones',
+    MCP: 'MCP',
+    'Connect AntLeads to other tools and channels.':
+      'Conecta AntLeads con otras herramientas y canales.',
+    'Lead capture widget': 'Widget de captación de leads',
+    'Embeddable form to collect leads on any website.':
+      'Formulario integrable para captar leads en cualquier sitio web.',
+    'Open widgets': 'Abrir Widgets',
+    'MCP server': 'Servidor MCP',
+    'Connect AI clients such as Claude and Gemini to update leads.':
+      'Conecta clientes de IA como Claude y Gemini para actualizar leads.',
+    'Manage MCP keys': 'Gestionar claves MCP',
+    'Data export and import': 'Exportación e importación de datos',
+    'Export or import leads as CSV or JSON.':
+      'Exporta o importa leads en CSV o JSON.',
+    'Open data settings': 'Abrir Datos',
     // Configuration
     'Customize the AntLeads interface': 'Personaliza la interfaz de AntLeads',
     Logo: 'Logotipo',

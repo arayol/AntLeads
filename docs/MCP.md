@@ -13,7 +13,10 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
   `/api/v1/funnel*` and `/api/v1/automation*`; admin/data/auth routes still
   require a logged-in user session.
 - **Client authentication**: every HTTP request to `/mcp` requires
-  `Authorization: Bearer <MCP_ACCESS_TOKEN>`.
+  `Authorization: Bearer <token>`. Tokens can be individual API keys generated
+  in **Configuration → MCP** (`adk_...`, hashed in the database, with optional
+  expiry, per-minute rate limit, rotate and revoke). A static fallback token from
+  `MCP_ACCESS_TOKEN` is still accepted when configured.
 - **Deployment**: a second container `antleads-mcp` using the same image, routed
   by Traefik on `https://<domain>/mcp`.
 
@@ -48,14 +51,30 @@ MCP service (`antleads-mcp`):
 | --- | --- | --- |
 | `ANTLEADS_API_URL` | `http://127.0.0.1:8000` | Internal AntLeads API URL (`http://antleads:8000` in compose). |
 | `ANTLEADS_API_KEY` | empty | Must match backend `MCP_API_KEY`. |
-| `MCP_ACCESS_TOKEN` | empty | Bearer token clients must send to `/mcp`. Empty disables HTTP access. |
+| `MCP_ACCESS_TOKEN` | empty | Optional static fallback Bearer token for `/mcp`. Individual keys from the MCP tab work even when empty. |
 | `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `stdio`. |
 | `MCP_HOST` | `0.0.0.0` | Listen host for HTTP transport. |
 | `MCP_PORT` | `8001` | Listen port for HTTP transport. |
 
+## Individual API keys (Configuration → MCP)
+
+Any authenticated user can open **Configuration → MCP** to manage their own keys:
+
+- **Create**: name, expiry (30 days, 90 days, 1 year or never) and rate limit
+  per minute (default 60). The full token (`adk_...`) is shown once.
+- **Rotate**: replaces the token immediately; the old token stops working.
+- **Revoke**: invalidates the key permanently.
+- **Tracking**: prefix, created/expires/last used timestamps and status
+  (`active`, `expired`, `revoked`) are listed in the table.
+- **Verification**: the MCP server validates each request through the backend
+  (`POST /api/v1/mcp/verify`, authenticated with `MCP_API_KEY`). The backend
+  checks the SHA-256 token hash, expiry, revocation and the per-minute rate
+  limit, then updates `last_used_at`.
+- Only the hash is stored in `mcp_api_keys`; plaintext tokens are never saved.
+
 ## Client configuration
 
-Replace `TOKEN` with the `MCP_ACCESS_TOKEN` value.
+Replace `TOKEN` with an individual `adk_...` token generated in Configuration → MCP (or the static `MCP_ACCESS_TOKEN` fallback).
 
 ### Claude Code
 
@@ -167,3 +186,31 @@ curl -i -X POST https://lead.uplay.com.br/mcp \
 
 Rotate `MCP_API_KEY` and `MCP_ACCESS_TOKEN` if they leak; update both containers
 and client configs afterwards. Keep the tokens out of Git.
+
+## Teste rápido no Claude
+
+Depois de conectar, rode `/mcp` no Claude Code (ou abra os conectores no Claude
+Desktop) e confirme que o servidor `antleads` aparece com as ferramentas.
+Depois envie prompts como:
+
+```text
+Use a ferramenta list_lead_options do AntLeads e liste as etapas e origens válidas.
+```
+
+```text
+Use create_lead para criar um lead de teste: nome "Teste Claude", origem "linkedin",
+etapa "qualified", empresa "Teste", e-mail "teste.claude@exemplo.com".
+```
+
+```text
+Use get_lead com o id retornado, depois update_lead para mudar a etapa para "proposal",
+score para 80, responsável para "Ana Souza" e adicionar uma interação de ligação
+com o texto "Primeiro contato" usando add_lead_interaction.
+```
+
+```text
+Use list_leads com owner "Ana Souza" e depois get_lead_stats.
+```
+
+Confira o resultado em https://lead.uplay.com.br/leads e apague o lead de teste
+pela interface (o MCP não expõe exclusão de leads).
