@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { BrowserRouter as Router, Routes, Route, Link, useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -9,7 +8,6 @@ import {
   Code,
   LogOut,
   Shield,
-  KeyRound,
 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import LeadsPage from './pages/LeadsPage'
@@ -18,7 +16,6 @@ import FunnelPage from './pages/FunnelPage'
 import WidgetsPage from './pages/WidgetsPage'
 import UsersPage from './pages/UsersPage'
 import LoginPage from './pages/LoginPage'
-import ChangePasswordModal from './components/ChangePasswordModal'
 import { authApi } from './services/api'
 import type { User } from './types'
 
@@ -32,7 +29,6 @@ function App() {
 
 function AppContent() {
   const queryClient = useQueryClient()
-  const [showChangePassword, setShowChangePassword] = useState(false)
 
   const { data: user, isLoading } = useQuery<User>({
     queryKey: ['auth'],
@@ -116,27 +112,6 @@ function AppContent() {
               </span>
               <button
                 type="button"
-                onClick={() => setShowChangePassword(true)}
-                title="Change password"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 12px',
-                  fontSize: '14px',
-                  fontWeight: 500,
-                  color: '#374151',
-                  background: 'transparent',
-                  border: '1px solid #e5e7eb',
-                  borderRadius: '8px',
-                  cursor: 'pointer',
-                }}
-              >
-                <KeyRound size={16} />
-                Password
-              </button>
-              <button
-                type="button"
                 onClick={() => logoutMutation.mutate()}
                 disabled={logoutMutation.isPending}
                 title="Sign out"
@@ -173,7 +148,6 @@ function AppContent() {
         </Routes>
       </main>
 
-      {showChangePassword && <ChangePasswordModal onClose={() => setShowChangePassword(false)} />}
     </div>
   )
 }
