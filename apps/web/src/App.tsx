@@ -60,7 +60,7 @@ function AppContent() {
           background: '#f9fafb',
         }}
       >
-        Carregando...
+        Loading...
       </div>
     )
   }
@@ -99,7 +99,7 @@ function AppContent() {
                 </NavLink>
                 {user.is_admin && (
                   <NavLink to="/users" icon={<Shield size={18} />}>
-                    Usuários
+                    Users
                   </NavLink>
                 )}
               </div>
@@ -117,7 +117,7 @@ function AppContent() {
               <button
                 type="button"
                 onClick={() => setShowChangePassword(true)}
-                title="Alterar senha"
+                title="Change password"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -133,13 +133,13 @@ function AppContent() {
                 }}
               >
                 <KeyRound size={16} />
-                Senha
+                Password
               </button>
               <button
                 type="button"
                 onClick={() => logoutMutation.mutate()}
                 disabled={logoutMutation.isPending}
-                title="Sair"
+                title="Sign out"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -155,7 +155,7 @@ function AppContent() {
                 }}
               >
                 <LogOut size={16} />
-                Sair
+                Sign out
               </button>
             </div>
           </div>

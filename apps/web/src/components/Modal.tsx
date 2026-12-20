@@ -48,7 +48,7 @@ export default function Modal({ title, onClose, children }: ModalProps) {
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fechar"
+            aria-label="Close"
             style={{
               background: 'none',
               border: 'none',

@@ -19,7 +19,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     mutationFn: () => authApi.changePassword(currentPassword, newPassword),
     onSuccess: () => {
       setError('')
-      setSuccess('Senha alterada com sucesso.')
+      setSuccess('Password changed successfully.')
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
@@ -27,7 +27,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Não foi possível alterar a senha'
+        'Could not change the password'
       setSuccess('')
       setError(detail)
     },
@@ -39,26 +39,26 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
     setSuccess('')
 
     if (!currentPassword || !newPassword || !confirmPassword) {
-      setError('Preencha todos os campos')
+      setError('Please fill in all fields')
       return
     }
     if (newPassword.length < 8) {
-      setError('A nova senha deve ter pelo menos 8 caracteres')
+      setError('New password must be at least 8 characters')
       return
     }
     if (newPassword !== confirmPassword) {
-      setError('A confirmação não confere com a nova senha')
+      setError('Password confirmation does not match')
       return
     }
     changeMutation.mutate()
   }
 
   return (
-    <Modal title="Alterar senha" onClose={onClose}>
+    <Modal title="Change password" onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="current-password">
-            Senha atual
+            Current password
           </label>
           <input
             id="current-password"
@@ -72,7 +72,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
 
         <div className="form-group">
           <label className="form-label" htmlFor="new-password">
-            Nova senha
+            New password
           </label>
           <input
             id="new-password"
@@ -81,12 +81,12 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
             onChange={(e) => setNewPassword(e.target.value)}
             autoComplete="new-password"
           />
-          <p className="form-hint">Mínimo de 8 caracteres</p>
+          <p className="form-hint">At least 8 characters</p>
         </div>
 
         <div className="form-group">
           <label className="form-label" htmlFor="confirm-password">
-            Confirmar nova senha
+            Confirm new password
           </label>
           <input
             id="confirm-password"
@@ -115,10 +115,10 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
-            Fechar
+            Close
           </button>
           <button type="submit" className="btn btn-primary" disabled={changeMutation.isPending}>
-            {changeMutation.isPending ? 'Salvando...' : 'Salvar'}
+            {changeMutation.isPending ? 'Saving...' : 'Save'}
           </button>
         </div>
       </form>

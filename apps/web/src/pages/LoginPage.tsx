@@ -17,14 +17,14 @@ export default function LoginPage() {
       queryClient.setQueryData(['auth'], user)
     },
     onError: () => {
-      setError('Usuário ou senha inválidos')
+      setError('Invalid username or password')
     },
   })
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!username.trim() || !password) {
-      setError('Preencha usuário e senha')
+      setError('Please enter username and password')
       return
     }
     loginMutation.mutate()
@@ -61,20 +61,20 @@ export default function LoginPage() {
           </h1>
         </div>
         <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '24px' }}>
-          Faça login para acessar o painel
+          Sign in to access the dashboard
         </p>
 
         <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label className="form-label" htmlFor="username">
-              Usuário
+              Username
             </label>
             <input
               id="username"
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Seu usuário"
+              placeholder="Your username"
               autoComplete="username"
               autoFocus
             />
@@ -82,14 +82,14 @@ export default function LoginPage() {
 
           <div className="form-group">
             <label className="form-label" htmlFor="password">
-              Senha
+              Password
             </label>
             <input
               id="password"
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Sua senha"
+              placeholder="Your password"
               autoComplete="current-password"
             />
           </div>
@@ -107,7 +107,7 @@ export default function LoginPage() {
             style={{ width: '100%' }}
             disabled={loginMutation.isPending}
           >
-            {loginMutation.isPending ? 'Entrando...' : 'Entrar'}
+            {loginMutation.isPending ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
       </div>

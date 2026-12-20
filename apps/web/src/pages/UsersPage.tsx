@@ -27,7 +27,7 @@ export default function UsersPage() {
   const handleError = (err: unknown) => {
     const detail =
       (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-      'Operação não permitida'
+      'Operation not allowed'
     setError(detail)
   }
 
@@ -59,7 +59,7 @@ export default function UsersPage() {
   })
 
   const handleDelete = (user: User) => {
-    if (window.confirm(`Excluir o usuário "${user.username}"?`)) {
+    if (window.confirm(`Delete user "${user.username}"?`)) {
       deleteUser.mutate(user)
     }
   }
@@ -77,9 +77,9 @@ export default function UsersPage() {
         }}
       >
         <div>
-          <h1 className="text-3xl font-bold text-gray-900">Usuários</h1>
+          <h1 className="text-3xl font-bold text-gray-900">Users</h1>
           <p style={{ color: '#6b7280', fontSize: '14px', marginTop: '4px' }}>
-            Gerencie quem pode acessar o AntLeads
+            Manage who can access AntLeads
           </p>
         </div>
         <button
@@ -89,7 +89,7 @@ export default function UsersPage() {
           onClick={() => setShowCreate(true)}
         >
           <Plus size={18} />
-          Novo usuário
+          New user
         </button>
       </div>
 
@@ -112,18 +112,18 @@ export default function UsersPage() {
       <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
         {isLoading ? (
           <div className="text-center py-12 text-gray-500" style={{ padding: '48px', textAlign: 'center' }}>
-            Carregando...
+            Loading...
           </div>
         ) : (
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid #e5e7eb', textAlign: 'left', color: '#6b7280' }}>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Usuário</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Perfil</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Username</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Role</th>
                   <th style={{ padding: '12px 16px', fontWeight: 600 }}>Status</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Criado em</th>
-                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Ações</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600 }}>Created at</th>
+                  <th style={{ padding: '12px 16px', fontWeight: 600, textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -134,7 +134,7 @@ export default function UsersPage() {
                       <td style={{ padding: '12px 16px', fontWeight: 500, color: '#111827' }}>
                         {user.username}
                         {isSelf && (
-                          <span style={{ color: '#6b7280', fontWeight: 400 }}> (você)</span>
+                          <span style={{ color: '#6b7280', fontWeight: 400 }}> (you)</span>
                         )}
                       </td>
                       <td style={{ padding: '12px 16px' }}>
@@ -152,7 +152,7 @@ export default function UsersPage() {
                           }}
                         >
                           {user.is_admin ? <Shield size={12} /> : <UserIcon size={12} />}
-                          {user.is_admin ? 'Admin' : 'Usuário'}
+                          {user.is_admin ? 'Admin' : 'User'}
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px' }}>
@@ -167,7 +167,7 @@ export default function UsersPage() {
                             color: user.is_active === false ? '#b91c1c' : '#047857',
                           }}
                         >
-                          {user.is_active === false ? 'Inativo' : 'Ativo'}
+                          {user.is_active === false ? 'Inactive' : 'Active'}
                         </span>
                       </td>
                       <td style={{ padding: '12px 16px', color: '#6b7280' }}>
@@ -182,7 +182,7 @@ export default function UsersPage() {
                             onClick={() => setResetTarget(user)}
                           >
                             <KeyRound size={14} style={{ marginRight: '4px' }} />
-                            Senha
+                            Password
                           </button>
                           <button
                             type="button"
@@ -191,7 +191,7 @@ export default function UsersPage() {
                             disabled={toggleAdmin.isPending}
                             onClick={() => toggleAdmin.mutate(user)}
                           >
-                            {user.is_admin ? 'Remover admin' : 'Tornar admin'}
+                            {user.is_admin ? 'Remove admin' : 'Make admin'}
                           </button>
                           <button
                             type="button"
@@ -200,7 +200,7 @@ export default function UsersPage() {
                             disabled={toggleActive.isPending}
                             onClick={() => toggleActive.mutate(user)}
                           >
-                            {user.is_active === false ? 'Ativar' : 'Desativar'}
+                            {user.is_active === false ? 'Activate' : 'Deactivate'}
                           </button>
                           <button
                             type="button"
@@ -209,7 +209,7 @@ export default function UsersPage() {
                             disabled={deleteUser.isPending}
                             onClick={() => handleDelete(user)}
                           >
-                            Excluir
+                            Delete
                           </button>
                         </div>
                       </td>
@@ -260,8 +260,8 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Não foi possível criar o usuário'
-      setError(typeof detail === 'string' ? detail : 'Dados inválidos')
+        'Could not create user'
+      setError(typeof detail === 'string' ? detail : 'Invalid data')
     },
   })
 
@@ -269,22 +269,22 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
     e.preventDefault()
     setError('')
     if (username.trim().length < 3) {
-      setError('O usuário deve ter pelo menos 3 caracteres')
+      setError('Username must be at least 3 characters')
       return
     }
     if (password.length < 8) {
-      setError('A senha deve ter pelo menos 8 caracteres')
+      setError('Password must be at least 8 characters')
       return
     }
     createMutation.mutate()
   }
 
   return (
-    <Modal title="Novo usuário" onClose={onClose}>
+    <Modal title="New user" onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="new-username">
-            Usuário
+            Username
           </label>
           <input
             id="new-username"
@@ -297,7 +297,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
         </div>
         <div className="form-group">
           <label className="form-label" htmlFor="new-user-password">
-            Senha
+            Password
           </label>
           <input
             id="new-user-password"
@@ -306,7 +306,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             onChange={(e) => setPassword(e.target.value)}
             autoComplete="new-password"
           />
-          <p className="form-hint">Mínimo de 8 caracteres</p>
+          <p className="form-hint">At least 8 characters</p>
         </div>
         <label
           style={{
@@ -320,7 +320,7 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
           }}
         >
           <input type="checkbox" checked={isAdmin} onChange={(e) => setIsAdmin(e.target.checked)} />
-          Administrador
+          Administrator
         </label>
 
         {error && (
@@ -361,8 +361,8 @@ function ResetPasswordModal({
     onError: (err: unknown) => {
       const detail =
         (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
-        'Não foi possível redefinir a senha'
-      setError(typeof detail === 'string' ? detail : 'Dados inválidos')
+        'Could not reset password'
+      setError(typeof detail === 'string' ? detail : 'Invalid data')
     },
   })
 
@@ -370,18 +370,18 @@ function ResetPasswordModal({
     e.preventDefault()
     setError('')
     if (password.length < 8) {
-      setError('A senha deve ter pelo menos 8 caracteres')
+      setError('Password must be at least 8 characters')
       return
     }
     resetMutation.mutate()
   }
 
   return (
-    <Modal title={`Redefinir senha de ${user.username}`} onClose={onClose}>
+    <Modal title={`Reset password for ${user.username}`} onClose={onClose}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="reset-password">
-            Nova senha
+            New password
           </label>
           <input
             id="reset-password"
@@ -391,7 +391,7 @@ function ResetPasswordModal({
             autoComplete="new-password"
             autoFocus
           />
-          <p className="form-hint">Mínimo de 8 caracteres</p>
+          <p className="form-hint">At least 8 characters</p>
         </div>
 
         {error && (
@@ -406,7 +406,7 @@ function ResetPasswordModal({
             Cancelar
           </button>
           <button type="submit" className="btn btn-primary" disabled={resetMutation.isPending}>
-            {resetMutation.isPending ? 'Salvando...' : 'Redefinir'}
+            {resetMutation.isPending ? 'Saving...' : 'Reset'}
           </button>
         </div>
       </form>
