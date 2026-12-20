@@ -1,15 +1,71 @@
 """FastAPI application for AntLeads."""
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select, text
+from starlette.middleware.sessions import SessionMiddleware
 
 from apps.api.config import settings
-from apps.api.database import init_db
-from apps.api.routes import automation, funnel, leads, tasks, widgets
+from apps.api.database import AsyncSessionLocal, engine, init_db
+from apps.api.models import UserORM
+from apps.api.routes import admin, auth, automation, funnel, leads, tasks, widgets
+from apps.api.security import hash_password
+
+# Public API endpoints (everything else under /api/v1 requires a session)
+PUBLIC_API_PATHS = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/me",
+}
+PUBLIC_WIDGET_PATH_RE = re.compile(r"^/api/v1/widgets/[^/]+/(config|submit)$")
+
+
+async def ensure_auth_schema():
+    """Add the is_admin column to existing users tables (SQLite migration)."""
+    if not settings.AUTH_ENABLED:
+        return
+    async with engine.begin() as conn:
+        result = await conn.execute(text("PRAGMA table_info(users)"))
+        columns = {row[1] for row in result.fetchall()}
+        if columns and "is_admin" not in columns:
+            await conn.execute(
+                text("ALTER TABLE users ADD COLUMN is_admin BOOLEAN NOT NULL DEFAULT 0")
+            )
+
+
+async def seed_initial_user():
+    """Create the initial admin user on first startup when the users table is empty."""
+    if not settings.INITIAL_USERNAME or not settings.INITIAL_PASSWORD:
+        return
+
+    async with AsyncSessionLocal() as session:
+        result = await session.execute(select(UserORM))
+        users = list(result.scalars().all())
+
+        if not users:
+            session.add(
+                UserORM(
+                    username=settings.INITIAL_USERNAME.strip().lower(),
+                    password_hash=hash_password(settings.INITIAL_PASSWORD),
+                    is_admin=True,
+                )
+            )
+            await session.commit()
+            return
+
+        # Upgrade path: promote the initial user if no admin exists yet.
+        if not any(user.is_admin for user in users):
+            initial_username = settings.INITIAL_USERNAME.strip().lower()
+            for user in users:
+                if user.username.lower() == initial_username:
+                    user.is_admin = True
+                    await session.commit()
+                    break
 
 
 @asynccontextmanager
@@ -17,6 +73,8 @@ async def lifespan(app: FastAPI):
     """Application lifespan manager."""
     # Startup
     await init_db()
+    await ensure_auth_schema()
+    await seed_initial_user()
     yield
     # Shutdown
     pass
@@ -29,7 +87,39 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# CORS middleware
+
+def is_public_path(path: str) -> bool:
+    """Return True if the request path does not require authentication."""
+    if not path.startswith("/api/v1/"):
+        return True
+    if path in PUBLIC_API_PATHS:
+        return True
+    return bool(PUBLIC_WIDGET_PATH_RE.match(path))
+
+
+@app.middleware("http")
+async def require_authentication(request, call_next):
+    """Require a valid session for protected API routes."""
+    path = request.url.path
+    if (
+        request.method == "OPTIONS"
+        or not settings.AUTH_ENABLED
+        or is_public_path(path)
+        or request.session.get("user_id")
+    ):
+        return await call_next(request)
+    return JSONResponse({"detail": "Not authenticated"}, status_code=401)
+
+
+# Session middleware (signed cookie) and CORS (outermost so 401s get CORS headers)
+app.add_middleware(
+    SessionMiddleware,
+    secret_key=settings.SESSION_SECRET_KEY,
+    session_cookie=settings.SESSION_COOKIE_NAME,
+    max_age=settings.SESSION_MAX_AGE,
+    same_site="lax",
+    https_only=settings.SESSION_COOKIE_SECURE,
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -39,6 +129,8 @@ app.add_middleware(
 )
 
 # Include routers
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
+app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(leads.router, prefix="/api/v1/leads", tags=["leads"])
 app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
 app.include_router(funnel.router, prefix="/api/v1/funnel", tags=["funnel"])
