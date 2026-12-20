@@ -500,6 +500,7 @@ tbody td:last-child {
 /* Enhanced Form Elements */
 input[type="text"],
 input[type="email"],
+input[type="password"],
 input[type="search"],
 select {
   width: 100%;

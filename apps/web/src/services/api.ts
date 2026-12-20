@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { Lead, LeadStats, FunnelData, Task } from '../types'
+import type { Lead, LeadStats, FunnelData, Task, User } from '../types'
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -7,6 +7,64 @@ const api = axios.create({
     'Content-Type': 'application/json',
   },
 })
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url: string = error.config?.url ?? ''
+    if (error.response?.status === 401 && !url.startsWith('/auth/')) {
+      window.location.reload()
+    }
+    return Promise.reject(error)
+  }
+)
+
+export const authApi = {
+  me: async () => {
+    const { data } = await api.get<{ user: User }>('/auth/me')
+    return data.user
+  },
+
+  login: async (username: string, password: string) => {
+    const { data } = await api.post<{ user: User }>('/auth/login', { username, password })
+    return data.user
+  },
+
+  logout: async () => {
+    await api.post('/auth/logout')
+  },
+
+  changePassword: async (currentPassword: string, newPassword: string) => {
+    await api.post('/auth/change-password', {
+      current_password: currentPassword,
+      new_password: newPassword,
+    })
+  },
+}
+
+export const adminApi = {
+  listUsers: async () => {
+    const { data } = await api.get<{ users: User[] }>('/admin/users')
+    return data.users
+  },
+
+  createUser: async (payload: { username: string; password: string; is_admin?: boolean }) => {
+    const { data } = await api.post<{ user: User }>('/admin/users', payload)
+    return data.user
+  },
+
+  updateUser: async (
+    id: string,
+    payload: { password?: string; is_active?: boolean; is_admin?: boolean }
+  ) => {
+    const { data } = await api.patch<{ user: User }>(`/admin/users/${id}`, payload)
+    return data.user
+  },
+
+  deleteUser: async (id: string) => {
+    await api.delete(`/admin/users/${id}`)
+  },
+}
 
 export const leadsApi = {
   getAll: async (params?: { page?: number; page_size?: number; stage?: string; search?: string }) => {

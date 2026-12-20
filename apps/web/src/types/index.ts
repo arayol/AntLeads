@@ -32,6 +32,14 @@ export enum LeadPriority {
   URGENT = 'urgent',
 }
 
+export interface User {
+  id: string
+  username: string
+  is_admin: boolean
+  is_active?: boolean
+  created_at?: string
+}
+
 export interface ContactInfo {
   email?: string
   phone?: string
