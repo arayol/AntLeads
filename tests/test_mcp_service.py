@@ -117,3 +117,10 @@ def test_delete_lead_and_team_users_and_acting_user_owner():
     finally:
         acting_user.reset(token)
     assert client.created["owner"] == "agente-vendas"
+
+def test_create_lead_adds_agent_tag_without_duplicates():
+    client = FakeClient()
+    service.create_lead(client, name="Tagged", tags=["teste"], agent_tag="Claude")
+    assert client.created["tags"] == ["teste", "Claude"]
+    service.create_lead(client, name="Tagged Again", tags=["Claude"], agent_tag="Claude")
+    assert client.created["tags"] == ["Claude"]

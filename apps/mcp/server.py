@@ -6,11 +6,12 @@ from typing import Any, Optional
 
 import uvicorn
 from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 from starlette.responses import JSONResponse
 
 from apps.mcp import service
 from apps.mcp.client import AntLeadsClient, AntLeadsError
-from apps.mcp.context import acting_user
+from apps.mcp.context import acting_tag, acting_user
 
 mcp = MCPServer(
     "AntLeads",
@@ -63,6 +64,7 @@ def create_lead(
     city: Optional[str] = None,
     tags: Optional[list[str]] = None,
     notes: Optional[str] = None,
+    ctx: Context = None,
 ) -> dict[str, Any]:
     """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, archived. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
     return service.create_lead(
@@ -82,6 +84,7 @@ def create_lead(
         city=city,
         tags=tags,
         notes=notes,
+        agent_tag=detect_client_tag(ctx),
     )
 
 
@@ -167,6 +170,25 @@ def list_lead_options() -> dict[str, Any]:
     return service.list_lead_options()
 
 
+def detect_client_tag(ctx: Context) -> Optional[str]:
+    """Identify Claude/Gemini/other MCP clients from initialize clientInfo."""
+    try:
+        params = ctx.session.client_params
+        data = params.model_dump(by_alias=True) if hasattr(params, "model_dump") else {}
+        info = data.get("clientInfo") or data.get("client_info") or {}
+        name = str(info.get("name") or "").strip()
+    except Exception:
+        name = ""
+    lowered = name.lower()
+    if "claude" in lowered:
+        return "Claude"
+    if "gemini" in lowered:
+        return "Gemini"
+    if "chatgpt" in lowered or "openai" in lowered:
+        return "ChatGPT"
+    return None
+
+
 class BearerAuthMiddleware:
     """Require a static or individual Bearer token on every HTTP request."""
 
@@ -180,22 +202,22 @@ class BearerAuthMiddleware:
         self.token = token
         self.client = client
 
-    async def _is_valid(self, provided: str) -> tuple[bool, int, str, Optional[str]]:
+    async def _is_valid(self, provided: str) -> tuple[bool, int, str, Optional[str], Optional[str]]:
         if not provided:
-            return False, 401, "Missing Authorization Bearer token.", None
+            return False, 401, "Missing Authorization Bearer token.", None, None
         if self.token and secrets.compare_digest(provided, self.token):
-            return True, 200, "", (os.environ.get("MCP_DEFAULT_OWNER") or None)
+            return True, 200, "", (os.environ.get("MCP_DEFAULT_OWNER") or None), None
         if self.client is None:
-            return False, 401, "Invalid Authorization Bearer token.", None
+            return False, 401, "Invalid Authorization Bearer token.", None, None
         try:
             info = await asyncio.to_thread(self.client.verify_mcp_key, provided)
-            return True, 200, "", (info.get("username") or None)
+            return True, 200, "", (info.get("username") or None), (info.get("name") or None)
         except AntLeadsError as exc:
             status = exc.status_code if exc.status_code in (401, 403, 429) else 503
             message = str(exc)
             if ":" in message:
                 message = message.split(":", 1)[1].strip()
-            return False, status, message, None
+            return False, status, message, None, None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -205,7 +227,7 @@ class BearerAuthMiddleware:
             }
             header = headers.get("authorization", "")
             provided = header[7:].strip() if header.lower().startswith("bearer ") else ""
-            valid, status, detail, username = await self._is_valid(provided)
+            valid, status, detail, username, tag = await self._is_valid(provided)
             if not valid:
                 response_headers = {"WWW-Authenticate": "Bearer"}
                 if status == 429:
@@ -217,12 +239,15 @@ class BearerAuthMiddleware:
                 )
                 await response(scope, receive, send)
                 return
-            context_token = acting_user.set(username) if username else None
+            user_token = acting_user.set(username) if username else None
+            tag_token = acting_tag.set(tag) if tag else None
             try:
                 await self.app(scope, receive, send)
             finally:
-                if context_token is not None:
-                    acting_user.reset(context_token)
+                if user_token is not None:
+                    acting_user.reset(user_token)
+                if tag_token is not None:
+                    acting_tag.reset(tag_token)
             return
         await self.app(scope, receive, send)
 

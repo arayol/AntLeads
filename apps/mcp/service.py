@@ -2,7 +2,7 @@
 from typing import Optional
 
 from apps.mcp.client import AntLeadsClient
-from apps.mcp.context import get_acting_user
+from apps.mcp.context import get_acting_tag, get_acting_user
 
 STAGES = ["new", "contacted", "qualified", "proposal", "won", "archived"]
 SOURCES = [
@@ -66,6 +66,7 @@ def create_lead(
     city: Optional[str] = None,
     tags: Optional[list[str]] = None,
     notes: Optional[str] = None,
+    agent_tag: Optional[str] = None,
 ) -> dict:
     """Create a lead. stage must be one of new/contacted/qualified/proposal/won/archived."""
     if not name or not name.strip():
@@ -90,12 +91,16 @@ def create_lead(
         }.items()
         if value is not None
     }
+    lead_tags = list(tags or [])
+    tag = (agent_tag or get_acting_tag() or "").strip()
+    if tag and tag.lower() not in {item.lower() for item in lead_tags}:
+        lead_tags.append(tag)
     payload = {
         "name": name.strip(),
         "source": source,
         "stage": stage,
         "contact_info": contact_info,
-        "tags": tags or [],
+        "tags": lead_tags,
     }
     if score is not None:
         payload["score"] = score

@@ -37,8 +37,10 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `archived`
 (`lost` merged into `archived`). Valid interaction types: `call`, `email`,
 `whatsapp`, `linkedin`, `meeting`, `note`. `create_lead` defaults `owner` to
-the authenticated API key user and calculates `score` with the rule-based scoring
-algorithm when `score` is omitted; `update_lead` and `add_lead_interaction` keep
+the authenticated API key user, adds an automatic client tag (`Claude`, `Gemini`
+or `ChatGPT`, detected from the MCP `clientInfo`, falling back to the API key
+name) and calculates `score` with the rule-based scoring algorithm when `score`
+is omitted; `update_lead` and `add_lead_interaction` keep
 the existing values unless explicitly changed. `delete_lead` is destructive and
 removes the lead and its interactions/tasks.
 
