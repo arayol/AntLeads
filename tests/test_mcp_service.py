@@ -28,9 +28,13 @@ class FakeClient:
         self.updated = (lead_id, updates)
         return {**self.lead, **updates}
 
-    def add_interaction(self, lead_id, interaction_type, text, date=None):
+    def add_interaction(self, lead_id, interaction_type, text, date=None, summary=None):
         self.interaction = (lead_id, interaction_type, text, date)
-        return {"type": interaction_type, "text": text, "date": date or "2026-12-20"}
+        self.interaction_summary = summary
+        result = {"type": interaction_type, "text": text, "date": date or "2026-12-20"}
+        if summary is not None:
+            result["summary"] = summary
+        return result
 
     def delete_lead(self, lead_id):
         self.deleted = lead_id
@@ -128,6 +132,69 @@ def test_create_lead_adds_agent_tag_without_duplicates():
     assert client.created["tags"] == ["teste", "Claude"]
     service.create_lead(client, name="Tagged Again", tags=["Claude"], agent_tag="Claude")
     assert client.created["tags"] == ["Claude"]
+
+
+def test_mcp_create_update_get_and_touch_fields():
+    client = FakeClient(
+        lead={
+            "id": "lead-1",
+            "name": "Ana",
+            "contact_info": {"email": "ana@example.com"},
+            "next_message": "Old message",
+            "interactions": [
+                {"type": "linkedin", "date": "2026-12-20", "summary": "Oi", "text": "Oi"}
+            ],
+        }
+    )
+    service.create_lead(
+        client,
+        name="Ana",
+        source="linkedin",
+        linkedin="https://www.linkedin.com/in/ana",
+        site="https://acme.shop",
+        next_message="Enviar proposta",
+        touches=[
+            {
+                "canal": "linkedin_inmail",
+                "data": "2026-12-21",
+                "resumo": "InMail",
+                "texto": "Mensagem inicial",
+            }
+        ],
+    )
+    assert client.created["contact_info"]["linkedin"] == "https://www.linkedin.com/in/ana"
+    assert client.created["contact_info"]["site"] == "https://acme.shop"
+    assert client.created["next_message"] == "Enviar proposta"
+    assert client.created["touches"][0] == {
+        "type": "linkedin_inmail",
+        "date": "2026-12-21",
+        "summary": "InMail",
+        "text": "Mensagem inicial",
+    }
+
+    service.update_lead(
+        client,
+        "lead-1",
+        linkedin="https://www.linkedin.com/in/ana-updated",
+        next_message="Follow up",
+        touches=[{"canal": "phone", "resumo": "Ligação", "texto": "Chamada"}],
+    )
+    assert (
+        client.updated[1]["contact_info"]["linkedin"] == "https://www.linkedin.com/in/ana-updated"
+    )
+    assert client.updated[1]["next_message"] == "Follow up"
+    assert client.updated[1]["touches"][0]["type"] == "phone"
+
+    detail = service.get_lead(client, "lead-1")
+    assert detail["touches"] == detail["interactions"]
+
+    result = service.add_lead_interaction(
+        client, "lead-1", "linkedin_inmail", "Mensagem completa", summary="Resumo"
+    )
+    assert result["interaction"]["summary"] == "Resumo"
+    assert client.interaction_summary == "Resumo"
+    with pytest.raises(ValueError):
+        service.create_lead(client, name="X", touches=[{"canal": "fax", "texto": "x"}])
 
 
 def test_mcp_tool_scope_enforcement():

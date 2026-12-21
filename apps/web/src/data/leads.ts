@@ -30,6 +30,15 @@ export const INTERACTION_TYPES = [
   'note',
 ] as const
 
+export const TOUCH_CHANNELS = [
+  'linkedin',
+  'linkedin_inmail',
+  'email',
+  'whatsapp',
+  'phone',
+  'meeting',
+] as const
+
 export function todayISO(): string {
   return new Date().toISOString().slice(0, 10)
 }

@@ -105,7 +105,7 @@ export const leadsApi = {
 
   addInteraction: async (
     leadId: string,
-    payload: { type: string; text: string; date?: string }
+    payload: { type: string; text: string; date?: string; summary?: string | null }
   ) => {
     const { data } = await api.post<LeadInteraction>(`/leads/${leadId}/interactions`, payload)
     return data

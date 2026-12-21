@@ -497,6 +497,92 @@
   margin-top: 8px;
 }
 
+.lf-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.lf-section-head h3 {
+  margin: 0;
+}
+
+.lf-counter {
+  margin-top: 4px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--lf-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.lf-link-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lf-link-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lf-link-row button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.lf-touch-form {
+  border: 1px solid var(--lf-line);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 14px;
+  background: var(--lf-panel);
+}
+
+.lf-touch-form > div:not(.lf-grid2):not(.lf-touch-actions) {
+  margin-bottom: 10px;
+}
+
+.lf-touch-form .lf-grid2 {
+  margin-bottom: 10px;
+}
+
+.lf-touch-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.lf-touch-summary {
+  margin: 4px 0 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.lf-touch-details {
+  margin-top: 4px;
+}
+
+.lf-touch-details summary {
+  cursor: pointer;
+  color: var(--lf-accent);
+  font-size: 12px;
+}
+
+.lf-touch-text {
+  margin-top: 6px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.lf-evt {
+  min-width: 0;
+}
+
 .lf-foot {
   display: flex;
   flex-wrap: wrap;
@@ -744,6 +830,11 @@
 }
 
 @media (max-width: 640px) {
+  .lf-drawer {
+    padding-left: 16px;
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+  }
+
   .lf-tools {
     width: 100%;
   }
@@ -762,6 +853,19 @@
   .lf-grid2,
   .lf-add {
     grid-template-columns: 1fr;
+  }
+
+  .lf-section-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .lf-link-row {
+    flex-wrap: wrap;
+  }
+
+  .lf-link-row button {
+    width: 100%;
   }
 }
 

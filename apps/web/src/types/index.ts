@@ -55,19 +55,30 @@ export interface ContactInfo {
   company?: string
   title?: string
   website?: string
+  site?: string
+  linkedin?: string
   address?: string
   city?: string
   sector?: string
   country?: string
 }
 
-export type InteractionType = 'call' | 'email' | 'whatsapp' | 'linkedin' | 'meeting' | 'note'
+export type InteractionType =
+  | 'call'
+  | 'email'
+  | 'whatsapp'
+  | 'linkedin'
+  | 'linkedin_inmail'
+  | 'phone'
+  | 'meeting'
+  | 'note'
 
 export interface LeadInteraction {
   id?: string
   type: InteractionType
   text: string
   date: string
+  summary?: string | null
   created_at?: string
 }
 
@@ -85,6 +96,7 @@ export interface Lead {
   notes?: string
   owner?: string | null
   next_action_date?: string | null
+  next_message?: string | null
   interactions?: LeadInteraction[]
   utm_source?: string
   utm_medium?: string

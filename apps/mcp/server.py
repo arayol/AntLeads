@@ -17,9 +17,10 @@ mcp = MCPServer(
     "AntLeads",
     instructions=(
         "AntLeads lead management CRM. Use list_leads/get_lead to read leads, create_lead/update_lead "
-        "to change them, add_lead_interaction to append interactions, delete_lead to remove a lead, "
-        "list_team_users to see responsibles and list_lead_options to see valid stage, source and "
-        "interaction values. The former 'archived' stage is merged into 'lost'."
+        "to change them (including linkedin, site, next_message and touches/next message), "
+        "add_lead_interaction to append a touch, delete_lead to remove a lead, list_team_users to "
+        "see responsibles and list_lead_options to see valid stage, source and touch/interaction "
+        "values. The former 'archived' stage is merged into 'lost'."
     ),
     version="0.1.0",
 )
@@ -46,7 +47,7 @@ def list_leads(
 
 @mcp.tool()
 def get_lead(lead_id: str) -> dict[str, Any]:
-    """Get one lead by ID, including contact info and interactions."""
+    """Get one lead by ID, including contact info, next message and touches/interactions history."""
     require_scope("leads:read")
     return service.get_lead(_client(), lead_id)
 
@@ -66,11 +67,15 @@ def create_lead(
     title: str | None = None,
     sector: str | None = None,
     city: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    next_message: str | None = None,
+    touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
     ctx: Context = None,
 ) -> dict[str, Any]:
-    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
+    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. linkedin/site are URLs stored in contact_info. next_message is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history. owner defaults to the authenticated API key user when omitted."""
     require_scope("leads:write")
     return service.create_lead(
         _client(),
@@ -87,6 +92,10 @@ def create_lead(
         title=title,
         sector=sector,
         city=city,
+        linkedin=linkedin,
+        site=site,
+        next_message=next_message,
+        touches=touches,
         tags=tags,
         notes=notes,
         agent_tag=detect_client_tag(ctx),
@@ -109,10 +118,14 @@ def update_lead(
     title: str | None = None,
     sector: str | None = None,
     city: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    next_message: str | None = None,
+    touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
 ) -> dict[str, Any]:
-    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. Contact fields are merged with the existing contact_info."""
+    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. linkedin/site are merged into contact_info; next_message is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history."""
     require_scope("leads:write")
     return service.update_lead(
         _client(),
@@ -130,6 +143,10 @@ def update_lead(
         title=title,
         sector=sector,
         city=city,
+        linkedin=linkedin,
+        site=site,
+        next_message=next_message,
+        touches=touches,
         tags=tags,
         notes=notes,
     )
@@ -141,8 +158,9 @@ def add_lead_interaction(
     interaction_type: str,
     text: str,
     date: str | None = None,
+    summary: str | None = None,
 ) -> dict[str, Any]:
-    """Register an interaction on a lead. interaction_type: call, email, whatsapp, linkedin, meeting, note. date is YYYY-MM-DD (defaults to today)."""
+    """Register a touch/interaction on a lead. interaction_type/channel: call, email, whatsapp, linkedin, linkedin_inmail, meeting, phone, note. date is YYYY-MM-DD (defaults to today); summary is a one-line summary; text is the full touch text."""
     require_scope("leads:write")
     return service.add_lead_interaction(
         _client(),
@@ -150,6 +168,7 @@ def add_lead_interaction(
         interaction_type=interaction_type,
         text=text,
         date=date,
+        summary=summary,
     )
 
 

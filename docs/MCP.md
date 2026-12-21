@@ -24,18 +24,21 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 | Tool | Description |
 | --- | --- |
 | `list_leads` | List leads with optional `search`, `stage`, `source`, `owner`, `limit`. |
-| `get_lead` | Get a lead by ID with contact info and interactions. |
-| `create_lead` | Create a lead (name, source, stage, score, value, owner, next action, contact fields, tags, notes). |
-| `update_lead` | Update only provided fields; contact fields are merged into `contact_info`. |
-| `add_lead_interaction` | Register an interaction (`call`, `email`, `whatsapp`, `linkedin`, `meeting`, `note`). |
+| `get_lead` | Get a lead by ID with contact info, next message and touches/interactions (`touches` alias). |
+| `create_lead` | Create a lead (name, source, stage, score, value, owner, next action, LinkedIn, site, next message, contacts, tags, notes, optional touches). |
+| `update_lead` | Update only provided fields; contact fields are merged into `contact_info`, `next_message` and optional `touches` are supported. |
+| `add_lead_interaction` | Register a touch/interaction (`call`, `email`, `whatsapp`, `linkedin`, `linkedin_inmail`, `meeting`, `phone`, `note`) with `summary` and full `text`. |
 | `delete_lead` | Permanently delete a lead by ID (cannot be undone). |
 | `list_team_users` | Team usernames/responsible names that can be assigned to leads. |
 | `get_lead_stats` | Aggregate stats by stage/source/priority, average score and pipeline value. |
 | `list_lead_options` | Valid stages, sources, interaction types and field hints. |
 
 Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `lost`
-(`archived` merged into `lost`). Valid interaction types: `call`, `email`,
-`whatsapp`, `linkedin`, `meeting`, `note`. `create_lead` defaults `owner` to
+(`archived` merged into `lost`). Valid interaction types/channels: `call`, `email`,
+`whatsapp`, `linkedin`, `linkedin_inmail`, `meeting`, `phone`, `note`.
+`next_message` (max 2000 chars), `contact_info.linkedin` and `contact_info.site`
+are accepted on create/update; `touches` accepts objects with `channel`/`type`/`canal`,
+`date`/`data`, `summary`/`resumo` and `text`/`texto`. `create_lead` defaults `owner` to
 the authenticated API key user, adds an automatic client tag (`Claude`, `Gemini`
 or `ChatGPT`, detected from the MCP `clientInfo`, falling back to the API key
 name) and calculates `score` with the rule-based scoring algorithm when `score`

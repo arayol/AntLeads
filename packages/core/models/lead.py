@@ -15,6 +15,8 @@ class ContactInfo(BaseModel):
     company: str | None = None
     title: str | None = None
     website: str | None = None
+    site: str | None = None
+    linkedin: str | None = None
     address: str | None = None
     city: str | None = None
     sector: str | None = None
@@ -64,17 +66,20 @@ class InteractionType(str, Enum):
     EMAIL = "email"
     WHATSAPP = "whatsapp"
     LINKEDIN = "linkedin"
+    LINKEDIN_INMAIL = "linkedin_inmail"
+    PHONE = "phone"
     MEETING = "meeting"
     NOTE = "note"
 
 
 class LeadInteraction(BaseModel):
-    """A registered interaction with a lead."""
+    """A registered touch/interaction with a lead."""
 
     id: UUID | None = None
     type: InteractionType
-    text: str
+    text: str = ""
     date: str
+    summary: str | None = None
     created_at: datetime | None = None
 
 
@@ -94,6 +99,7 @@ class Lead(BaseModel):
     notes: str | None = None
     owner: str | None = None
     next_action_date: str | None = None
+    next_message: str | None = None
     interactions: list[LeadInteraction] = Field(default_factory=list)
 
     # Source tracking

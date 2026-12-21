@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from packages.core.models.lead import (
     ContactInfo,
@@ -13,6 +13,17 @@ from packages.core.models.lead import (
     LeadSource,
     LeadStage,
 )
+
+
+class TouchInput(BaseModel):
+    """Touch/interaction input accepting canonical and Portuguese field aliases."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    type: InteractionType = Field(validation_alias=AliasChoices("type", "channel", "canal"))
+    date: str | None = Field(default=None, validation_alias=AliasChoices("date", "data"))
+    summary: str | None = Field(default=None, validation_alias=AliasChoices("summary", "resumo"))
+    text: str = Field(default="", max_length=4000, validation_alias=AliasChoices("text", "texto"))
 
 
 class LeadCreateRequest(BaseModel):
@@ -29,6 +40,14 @@ class LeadCreateRequest(BaseModel):
     notes: str | None = None
     owner: str | None = None
     next_action_date: str | None = None
+    next_message: str | None = Field(
+        default=None,
+        max_length=2000,
+        validation_alias=AliasChoices("next_message", "proxima_mensagem", "proximaMensagem"),
+    )
+    touches: list[TouchInput] | None = Field(
+        default=None, validation_alias=AliasChoices("touches", "toques")
+    )
 
     # Source tracking
     utm_source: str | None = None
@@ -52,6 +71,14 @@ class LeadUpdateRequest(BaseModel):
     notes: str | None = None
     owner: str | None = None
     next_action_date: str | None = None
+    next_message: str | None = Field(
+        default=None,
+        max_length=2000,
+        validation_alias=AliasChoices("next_message", "proxima_mensagem", "proximaMensagem"),
+    )
+    touches: list[TouchInput] | None = Field(
+        default=None, validation_alias=AliasChoices("touches", "toques")
+    )
     assigned_to: UUID | None = None
 
 
@@ -71,6 +98,7 @@ class LeadResponse(BaseModel):
     notes: str | None
     owner: str | None = None
     next_action_date: str | None = None
+    next_message: str | None = None
     interactions: list[LeadInteraction] = Field(default_factory=list)
     utm_source: str | None
     utm_medium: str | None
@@ -84,11 +112,14 @@ class LeadResponse(BaseModel):
 
 
 class InteractionCreateRequest(BaseModel):
-    """Request schema for adding an interaction to a lead."""
+    """Request schema for adding a touch/interaction to a lead."""
 
-    type: InteractionType
-    text: str = Field(..., min_length=1, max_length=4000)
-    date: str | None = None
+    model_config = ConfigDict(populate_by_name=True)
+
+    type: InteractionType = Field(validation_alias=AliasChoices("type", "channel", "canal"))
+    text: str = Field(default="", max_length=4000, validation_alias=AliasChoices("text", "texto"))
+    date: str | None = Field(default=None, validation_alias=AliasChoices("date", "data"))
+    summary: str | None = Field(default=None, validation_alias=AliasChoices("summary", "resumo"))
 
 
 class LeadListResponse(BaseModel):

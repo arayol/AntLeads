@@ -17,12 +17,50 @@ SOURCES = [
     "direct",
     "other",
 ]
-INTERACTION_TYPES = ["call", "email", "whatsapp", "linkedin", "meeting", "note"]
+INTERACTION_TYPES = [
+    "call",
+    "email",
+    "whatsapp",
+    "linkedin",
+    "linkedin_inmail",
+    "meeting",
+    "phone",
+    "note",
+]
+TOUCH_CHANNELS = ["linkedin", "linkedin_inmail", "email", "whatsapp", "phone", "meeting"]
 
 
 def _validate_choice(value: str | None, allowed: list[str], field: str) -> None:
     if value is not None and value not in allowed:
         raise ValueError(f"Invalid {field}: {value!r}. Allowed values: {', '.join(allowed)}")
+
+
+def _normalize_touches(touches: list[dict] | None) -> list[dict] | None:
+    if touches is None:
+        return None
+    if not isinstance(touches, list):
+        raise ValueError("touches must be a list of objects")
+    normalized: list[dict] = []
+    for item in touches:
+        if not isinstance(item, dict):
+            raise ValueError("Each touch must be an object")
+        channel = item.get("channel") or item.get("canal") or item.get("type")
+        if not channel:
+            raise ValueError("touch channel is required")
+        channel = str(channel).strip()
+        _validate_choice(channel, INTERACTION_TYPES, "touch channel")
+        touch: dict = {
+            "type": channel,
+            "text": str(item.get("text") or item.get("texto") or ""),
+        }
+        date = item.get("date") or item.get("data")
+        summary = item.get("summary") or item.get("resumo")
+        if date:
+            touch["date"] = str(date)
+        if summary:
+            touch["summary"] = str(summary)
+        normalized.append(touch)
+    return normalized
 
 
 def list_leads(
@@ -40,10 +78,13 @@ def list_leads(
 
 
 def get_lead(client: AntLeadsClient, lead_id: str) -> dict:
-    """Return a single lead with contact info and interactions."""
+    """Return a single lead with contact info and touches/interactions."""
     if not lead_id or not lead_id.strip():
         raise ValueError("lead_id is required")
-    return client.get_lead(lead_id.strip())
+    lead = client.get_lead(lead_id.strip())
+    if isinstance(lead, dict):
+        lead = {**lead, "touches": lead.get("interactions", [])}
+    return lead
 
 
 def create_lead(
@@ -61,6 +102,10 @@ def create_lead(
     title: str | None = None,
     sector: str | None = None,
     city: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    next_message: str | None = None,
+    touches: list[dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
     agent_tag: str | None = None,
@@ -85,6 +130,8 @@ def create_lead(
             "title": title,
             "sector": sector,
             "city": city,
+            "linkedin": linkedin,
+            "site": site,
         }.items()
         if value is not None
     }
@@ -107,6 +154,10 @@ def create_lead(
         payload["owner"] = owner
     if next_action_date is not None:
         payload["next_action_date"] = next_action_date or None
+    if next_message is not None:
+        payload["next_message"] = next_message or None
+    if touches is not None:
+        payload["touches"] = _normalize_touches(touches)
     if notes is not None:
         payload["notes"] = notes
     created = client.create_lead(payload)
@@ -129,6 +180,10 @@ def update_lead(
     title: str | None = None,
     sector: str | None = None,
     city: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    next_message: str | None = None,
+    touches: list[dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
 ) -> dict:
@@ -152,11 +207,14 @@ def update_lead(
         "estimated_value": estimated_value,
         "owner": owner,
         "next_action_date": next_action_date,
+        "next_message": next_message,
         "tags": tags,
         "notes": notes,
     }.items():
         if value is not None:
             updates[field] = value
+    if touches is not None:
+        updates["touches"] = _normalize_touches(touches)
 
     contact_updates = {
         key: value
@@ -167,6 +225,8 @@ def update_lead(
             "title": title,
             "sector": sector,
             "city": city,
+            "linkedin": linkedin,
+            "site": site,
         }.items()
         if value is not None
     }
@@ -187,14 +247,18 @@ def add_lead_interaction(
     interaction_type: str,
     text: str,
     date: str | None = None,
+    summary: str | None = None,
 ) -> dict:
-    """Register an interaction on a lead."""
+    """Register a touch/interaction on a lead."""
     if not lead_id or not lead_id.strip():
         raise ValueError("lead_id is required")
     if not text or not text.strip():
         raise ValueError("text is required")
     _validate_choice(interaction_type, INTERACTION_TYPES, "interaction_type")
-    interaction = client.add_interaction(lead_id.strip(), interaction_type, text.strip(), date=date)
+    kwargs: dict = {"date": date}
+    if summary is not None:
+        kwargs["summary"] = summary.strip()
+    interaction = client.add_interaction(lead_id.strip(), interaction_type, text.strip(), **kwargs)
     return {"interaction": interaction}
 
 
@@ -222,10 +286,15 @@ def list_lead_options() -> dict:
         "stages": STAGES,
         "sources": SOURCES,
         "interaction_types": INTERACTION_TYPES,
+        "touch_channels": TOUCH_CHANNELS,
         "notes": {
             "stages": "lost includes archived, non-responsive leads and lost deals",
             "score": "integer from 0 to 100",
             "next_action_date": "YYYY-MM-DD or empty string to clear",
+            "next_message": "draft/guidance for the next outreach, max 2000 chars",
+            "linkedin": "LinkedIn profile URL in contact_info.linkedin",
+            "site": "company website URL in contact_info.site",
+            "touches": "list of {type/channel, date, summary, text} appended to lead history",
             "owner": "team user or responsible name already used in AntLeads",
             "tags": "list of strings",
         },

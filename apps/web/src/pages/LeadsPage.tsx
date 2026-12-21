@@ -4,10 +4,10 @@ import { useNavigate } from 'react-router-dom'
 import { authApi, leadsApi, teamApi } from '../services/api'
 import { useTranslation } from '../i18n'
 import {
-  INTERACTION_TYPES,
   INITIAL_STAGES,
   LEAD_SOURCES,
   LEAD_STAGES,
+  TOUCH_CHANNELS,
   formatBRL,
   formatDateBR,
   isOpenLead,
@@ -164,7 +164,10 @@ export default function LeadsPage() {
     notify(t('Lead deleted'))
   }
 
-  const addInteraction = async (id: string, payload: { type: InteractionType; text: string }) => {
+  const addInteraction = async (
+    id: string,
+    payload: { type: InteractionType; text: string; date?: string; summary?: string | null }
+  ) => {
     const interaction = await leadsApi.addInteraction(id, payload)
     setLeads((current) =>
       current.map((lead) =>
@@ -173,7 +176,7 @@ export default function LeadsPage() {
           : lead
       )
     )
-    notify(t('Interaction logged'))
+    notify(t('Touch logged'))
   }
 
   const ownerNames = useMemo(() => {
@@ -712,13 +715,15 @@ function LeadDrawer({
   onSave: (id: string, updates: Partial<Lead>) => Promise<void>
   onDelete: (id: string) => Promise<void>
   onChangeStage: (lead: Lead, stage: string) => Promise<void>
-  onAddInteraction: (id: string, payload: { type: InteractionType; text: string }) => Promise<void>
+  onAddInteraction: (
+    id: string,
+    payload: { type: InteractionType; text: string; date?: string; summary?: string | null }
+  ) => Promise<void>
   notify: (message: string) => void
 }) {
   const { t } = useTranslation()
   const drawerRef = useRef<HTMLElement>(null)
   const closeButtonRef = useRef<HTMLButtonElement>(null)
-  const interactionInputRef = useRef<HTMLInputElement>(null)
   const [nextAction, setNextAction] = useState(lead.next_action_date ?? '')
   const [owner, setOwner] = useState(lead.owner || defaultOwner || responsibles[0] || '')
   const ownerOptions = Array.from(new Set([defaultOwner, ...responsibles].filter(Boolean) as string[]))
@@ -730,15 +735,25 @@ function LeadDrawer({
   const [phone, setPhone] = useState(lead.contact_info?.phone ?? '')
   const [sector, setSector] = useState(lead.contact_info?.sector ?? '')
   const [city, setCity] = useState(lead.contact_info?.city ?? '')
+  const [linkedin, setLinkedin] = useState(lead.contact_info?.linkedin ?? '')
+  const [site, setSite] = useState(lead.contact_info?.site ?? lead.contact_info?.website ?? '')
+  const [nextMessage, setNextMessage] = useState(lead.next_message ?? '')
   const [notes, setNotes] = useState(lead.notes ?? '')
   const [emailError, setEmailError] = useState('')
-  const [interactionType, setInteractionType] = useState<InteractionType>('call')
-  const [interactionText, setInteractionText] = useState('')
-  const [interactionInvalid, setInteractionInvalid] = useState(false)
+  const [showTouchForm, setShowTouchForm] = useState(false)
+  const [touchChannel, setTouchChannel] = useState<InteractionType>('linkedin')
+  const [touchDate, setTouchDate] = useState(todayISO())
+  const [touchSummary, setTouchSummary] = useState('')
+  const [touchText, setTouchText] = useState('')
+  const [touchError, setTouchError] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [savingInteraction, setSavingInteraction] = useState(false)
+  const linkedinInvalid =
+    linkedin.trim() !== '' &&
+    !linkedin.trim().startsWith('https://www.linkedin.com/') &&
+    !linkedin.trim().startsWith('https://linkedin.com/')
 
   useFocusTrap(true, drawerRef, closeButtonRef, onClose)
 
@@ -775,7 +790,10 @@ function LeadDrawer({
           phone: phone.trim(),
           sector: sector.trim(),
           city: city.trim(),
+          linkedin: linkedin.trim(),
+          site: site.trim(),
         },
+        next_message: nextMessage.trim() ? nextMessage : null,
         notes,
       })
     } catch {
@@ -800,23 +818,37 @@ function LeadDrawer({
     }
   }
 
-  const handleAddInteraction = async () => {
-    const text = interactionText.trim()
-    if (!text) {
-      setInteractionInvalid(true)
-      interactionInputRef.current?.focus()
+  const handleAddTouch = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const summary = touchSummary.trim()
+    const text = touchText.trim()
+    if (!summary && !text) {
+      setTouchError(true)
       return
     }
     setSavingInteraction(true)
     try {
-      await onAddInteraction(lead.id, { type: interactionType, text })
-      setInteractionText('')
-      setInteractionInvalid(false)
+      await onAddInteraction(lead.id, {
+        type: touchChannel,
+        date: touchDate || todayISO(),
+        summary: summary || null,
+        text,
+      })
+      setTouchSummary('')
+      setTouchText('')
+      setTouchDate(todayISO())
+      setTouchError(false)
+      setShowTouchForm(false)
     } catch {
-      notify(t('Could not add interaction'))
+      notify(t('Could not add touch'))
     } finally {
       setSavingInteraction(false)
     }
+  }
+
+  const openExternal = (url: string) => {
+    if (!url) return
+    window.open(url, '_blank', 'noopener,noreferrer')
   }
 
   const titleId = `lf-lead-title-${lead.id}`
@@ -884,6 +916,19 @@ function LeadDrawer({
               ))}
             </select>
           </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label htmlFor="d-next-message">{t('Next message')}</label>
+            <textarea
+              id="d-next-message"
+              value={nextMessage}
+              maxLength={2000}
+              rows={3}
+              onChange={(event) => setNextMessage(event.target.value)}
+            />
+            <div className="lf-counter" aria-live="polite">
+              {nextMessage.length}/2000
+            </div>
+          </div>
           <div>
             <label htmlFor="d-valor">{t('Value (R$)')}</label>
             <input
@@ -940,6 +985,56 @@ function LeadDrawer({
               <label htmlFor="d-cidade">{t('City')}</label>
               <input id="d-cidade" value={city} onChange={(event) => setCity(event.target.value)} />
             </div>
+            <div>
+              <label htmlFor="d-linkedin">LinkedIn</label>
+              <div className="lf-link-row">
+                <input
+                  id="d-linkedin"
+                  type="url"
+                  placeholder="https://www.linkedin.com/in/..."
+                  value={linkedin}
+                  aria-invalid={linkedinInvalid ? true : undefined}
+                  aria-describedby={linkedinInvalid ? 'd-e-linkedin' : undefined}
+                  onChange={(event) => setLinkedin(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="lf-btn"
+                  disabled={!linkedin.trim()}
+                  onClick={() => {
+                    if (linkedinInvalid) return
+                    openExternal(linkedin.trim())
+                  }}
+                >
+                  {t('Open on LinkedIn')}
+                </button>
+              </div>
+              {linkedinInvalid && (
+                <div className="lf-err" id="d-e-linkedin">
+                  {t('LinkedIn URL must start with https://www.linkedin.com/ or https://linkedin.com/')}
+                </div>
+              )}
+            </div>
+            <div>
+              <label htmlFor="d-site">{t('Site')}</label>
+              <div className="lf-link-row">
+                <input
+                  id="d-site"
+                  type="url"
+                  placeholder="https://"
+                  value={site}
+                  onChange={(event) => setSite(event.target.value)}
+                />
+                <button
+                  type="button"
+                  className="lf-btn"
+                  disabled={!site.trim()}
+                  onClick={() => openExternal(site.trim())}
+                >
+                  {t('Open site')}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -949,56 +1044,132 @@ function LeadDrawer({
         </div>
 
         <div className="lf-section">
-          <h3>{t('Interactions ({{count}})', { count: interactions.length })}</h3>
-          {interactions.length ? (
-            <div className="lf-timeline">
-              {interactions.map((interaction, index) => (
-                <div className="lf-evt" key={interaction.id ?? `${interaction.date}-${index}`}>
-                  <small>
-                    {formatDateBR(interaction.date)} · {t(interaction.type)}
-                  </small>
-                  <p>{interaction.text}</p>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="lf-sub">{t('No interactions recorded.')}</div>
-          )}
-          <div className="lf-add">
-            <select
-              aria-label={t('Interaction type')}
-              value={interactionType}
-              onChange={(event) => setInteractionType(event.target.value as InteractionType)}
-            >
-              {INTERACTION_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {t(type)}
-                </option>
-              ))}
-            </select>
-            <input
-              ref={interactionInputRef}
-              type="text"
-              aria-label={t('Interaction text')}
-              placeholder={t('What happened during this contact')}
-              value={interactionText}
-              aria-invalid={interactionInvalid ? true : undefined}
-              onChange={(event) => {
-                setInteractionText(event.target.value)
-                if (interactionInvalid && event.target.value.trim()) setInteractionInvalid(false)
-              }}
-            />
-          </div>
-          <div className="lf-interaction-action">
+          <div className="lf-section-head">
+            <h3>{t('Touch history ({{count}})', { count: interactions.length })}</h3>
             <button
               type="button"
               className="lf-btn"
-              onClick={() => void handleAddInteraction()}
-              disabled={savingInteraction}
+              aria-expanded={showTouchForm}
+              onClick={() => {
+                setShowTouchForm((open) => !open)
+                setTouchError(false)
+              }}
             >
-              {t('Log interaction')}
+              {t('Log touch')}
             </button>
           </div>
+          {showTouchForm && (
+            <form className="lf-touch-form" onSubmit={handleAddTouch}>
+              <div className="lf-grid2">
+                <div>
+                  <label htmlFor="d-touch-channel">{t('Channel')}</label>
+                  <select
+                    id="d-touch-channel"
+                    value={touchChannel}
+                    onChange={(event) =>
+                      setTouchChannel(event.target.value as InteractionType)
+                    }
+                  >
+                    {TOUCH_CHANNELS.map((channel) => (
+                      <option key={channel} value={channel}>
+                        {t(channel)}
+                      </option>
+                    ))}
+                    <option value="call">{t('call')}</option>
+                    <option value="note">{t('note')}</option>
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="d-touch-date">{t('Date')}</label>
+                  <input
+                    id="d-touch-date"
+                    type="date"
+                    value={touchDate}
+                    onChange={(event) => setTouchDate(event.target.value)}
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="d-touch-summary">{t('Summary')}</label>
+                <input
+                  id="d-touch-summary"
+                  type="text"
+                  value={touchSummary}
+                  onChange={(event) => {
+                    setTouchSummary(event.target.value)
+                    if (touchError && (event.target.value.trim() || touchText.trim())) {
+                      setTouchError(false)
+                    }
+                  }}
+                />
+              </div>
+              <div>
+                <label htmlFor="d-touch-text">{t('Text')}</label>
+                <textarea
+                  id="d-touch-text"
+                  value={touchText}
+                  maxLength={4000}
+                  rows={4}
+                  aria-invalid={touchError ? true : undefined}
+                  onChange={(event) => {
+                    setTouchText(event.target.value)
+                    if (touchError && (event.target.value.trim() || touchSummary.trim())) {
+                      setTouchError(false)
+                    }
+                  }}
+                />
+              </div>
+              {touchError && (
+                <div className="lf-err" role="alert">
+                  {t('Enter a summary or text.')}
+                </div>
+              )}
+              <div className="lf-touch-actions">
+                <button
+                  type="button"
+                  className="lf-btn"
+                  onClick={() => {
+                    setShowTouchForm(false)
+                    setTouchError(false)
+                  }}
+                >
+                  {t('Cancel')}
+                </button>
+                <button
+                  type="submit"
+                  className="lf-btn lf-primary"
+                  disabled={savingInteraction}
+                >
+                  {savingInteraction ? t('Saving...') : t('Save touch')}
+                </button>
+              </div>
+            </form>
+          )}
+          {interactions.length ? (
+            <div className="lf-timeline">
+              {interactions.map((interaction, index) => (
+                <article
+                  className="lf-evt"
+                  key={interaction.id ?? `${interaction.date}-${index}`}
+                >
+                  <small>
+                    {formatDateBR(interaction.date)} · {t(interaction.type)}
+                  </small>
+                  {interaction.summary && (
+                    <p className="lf-touch-summary">{interaction.summary}</p>
+                  )}
+                  {interaction.text && (
+                    <details className="lf-touch-details">
+                      <summary>{t('View text')}</summary>
+                      <div className="lf-touch-text">{interaction.text}</div>
+                    </details>
+                  )}
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="lf-sub">{t('No touches recorded.')}</div>
+          )}
         </div>
 
         <div className="lf-foot">

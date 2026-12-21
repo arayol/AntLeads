@@ -56,12 +56,14 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
         notes=lead_orm.notes,
         owner=lead_orm.owner,
         next_action_date=lead_orm.next_action_date,
+        next_message=lead_orm.next_message,
         interactions=[
             LeadInteraction(
                 id=interaction.id,
                 type=interaction.type,
                 text=interaction.text,
                 date=interaction.date,
+                summary=interaction.summary,
                 created_at=interaction.created_at,
             )
             for interaction in (lead_orm.interactions or [])
@@ -76,6 +78,21 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
         contacted_at=lead_orm.contacted_at,
         closed_at=lead_orm.closed_at,
     )
+
+
+def add_touch_records(lead_orm: LeadORM, touches) -> None:
+    """Append validated touch inputs to the lead relationship before commit."""
+    today = datetime.utcnow().date().isoformat()
+    for touch in touches or []:
+        lead_orm.interactions.append(
+            InteractionORM(
+                type=touch.type.value,
+                summary=(touch.summary or "").strip() or None,
+                text=(touch.text or "").strip(),
+                date=(touch.date or "").strip() or today,
+                created_at=datetime.utcnow(),
+            )
+        )
 
 
 async def resolve_valid_owner(db: AsyncSession, owner: str | None) -> str | None:
@@ -152,6 +169,7 @@ async def create_lead(
         notes=request.notes,
         owner=owner,
         next_action_date=request.next_action_date,
+        next_message=request.next_message,
         utm_source=request.utm_source,
         utm_medium=request.utm_medium,
         utm_campaign=request.utm_campaign,
@@ -159,6 +177,7 @@ async def create_lead(
     )
 
     db.add(lead_orm)
+    add_touch_records(lead_orm, request.touches)
     await db.commit()
     result = await db.execute(select(LeadORM).where(LeadORM.id == lead_orm.id))
     lead_orm = result.scalar_one()
@@ -250,11 +269,15 @@ async def update_lead(
     if "owner" in update_data:
         update_data["owner"] = await resolve_valid_owner(db, update_data["owner"])
     for field, value in update_data.items():
+        if field == "touches":
+            continue
         if field == "contact_info":
             if value is not None:
                 setattr(lead_orm, field, value)
         else:
             setattr(lead_orm, field, value)
+
+    add_touch_records(lead_orm, request.touches)
 
     # Track contacted_at
     if request.stage and request.stage == LeadStage.CONTACTED and not lead_orm.contacted_at:
@@ -296,14 +319,16 @@ async def add_interaction(
         raise HTTPException(status_code=404, detail="Lead not found")
 
     text = request.text.strip()
-    if not text:
-        raise HTTPException(status_code=422, detail="Interaction text is required")
+    summary = (request.summary or "").strip() or None
+    if not text and not summary:
+        raise HTTPException(status_code=422, detail="Interaction text or summary is required")
 
     interaction = InteractionORM(
         lead_id=lead_id,
         type=request.type.value,
+        summary=summary,
         text=text,
-        date=request.date or datetime.utcnow().date().isoformat(),
+        date=(request.date or "").strip() or datetime.utcnow().date().isoformat(),
     )
     db.add(interaction)
     await db.commit()
@@ -313,6 +338,7 @@ async def add_interaction(
         type=interaction.type,
         text=interaction.text,
         date=interaction.date,
+        summary=interaction.summary,
         created_at=interaction.created_at,
     )
 

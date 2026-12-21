@@ -45,6 +45,7 @@ class LeadORM(Base):
     notes = Column(Text, nullable=True)
     owner = Column(String(120), nullable=True)
     next_action_date = Column(String(10), nullable=True)
+    next_message = Column(Text, nullable=True)
 
     # Source tracking
     utm_source = Column(String(100), nullable=True, index=True)
@@ -82,7 +83,8 @@ class InteractionORM(Base):
         PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
     )
     type = Column(String(20), nullable=False)
-    text = Column(Text, nullable=False)
+    summary = Column(Text, nullable=True)
+    text = Column(Text, nullable=False, default="")
     date = Column(String(10), nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 

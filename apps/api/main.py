@@ -87,6 +87,14 @@ async def ensure_lead_schema():
             await conn.execute(text("ALTER TABLE leads ADD COLUMN owner VARCHAR(120)"))
         if "next_action_date" not in columns:
             await conn.execute(text("ALTER TABLE leads ADD COLUMN next_action_date VARCHAR(10)"))
+        if "next_message" not in columns:
+            await conn.execute(text("ALTER TABLE leads ADD COLUMN next_message TEXT"))
+        interaction_columns_result = await conn.execute(
+            text("PRAGMA table_info(lead_interactions)")
+        )
+        interaction_columns = {row[1] for row in interaction_columns_result.fetchall()}
+        if interaction_columns and "summary" not in interaction_columns:
+            await conn.execute(text("ALTER TABLE lead_interactions ADD COLUMN summary TEXT"))
         await conn.execute(
             text(
                 "UPDATE leads SET stage = 'PROPOSAL' "

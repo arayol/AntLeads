@@ -134,6 +134,7 @@ class AntLeadsClient:
             "estimated_value",
             "owner",
             "next_action_date",
+            "next_message",
             "tags",
             "contact_info",
             "created_at",
@@ -143,7 +144,16 @@ class AntLeadsClient:
                 **{field: lead.get(field) for field in summary_fields},
                 "contact_info": {
                     key: (lead.get("contact_info") or {}).get(key)
-                    for key in ("email", "phone", "company", "title", "sector", "city")
+                    for key in (
+                        "email",
+                        "phone",
+                        "company",
+                        "title",
+                        "sector",
+                        "city",
+                        "linkedin",
+                        "site",
+                    )
                     if (lead.get("contact_info") or {}).get(key)
                 },
                 "interaction_count": len(lead.get("interactions") or []),
@@ -162,11 +172,18 @@ class AntLeadsClient:
         return self._request("PATCH", f"/leads/{urllib.parse.quote(lead_id)}", payload=updates)
 
     def add_interaction(
-        self, lead_id: str, interaction_type: str, text: str, date: str | None = None
+        self,
+        lead_id: str,
+        interaction_type: str,
+        text: str,
+        date: str | None = None,
+        summary: str | None = None,
     ) -> dict:
         payload: dict[str, Any] = {"type": interaction_type, "text": text}
         if date:
             payload["date"] = date
+        if summary is not None:
+            payload["summary"] = summary
         return self._request(
             "POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload
         )
