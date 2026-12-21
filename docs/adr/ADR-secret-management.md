@@ -2,7 +2,11 @@
 
 ## Status
 
-Proposed / partially implemented (waiting for the team age recipient and confirmation to rotate production credentials).
+Accepted and deployed to the single production VPS on 2026-12-21 (`feat/authentication`, commit
+`00787f9`). Production compose now uses Compose secrets mounted from `/run/antleads/secrets` into
+`/run/secrets` (root:root `0400`), with no plaintext secret variables in container environments.
+The old compose backup containing plaintext secrets was removed after verification; pre-migration
+MCP keys were revoked and the existing admin must change the password on next login.
 
 ## Context
 
