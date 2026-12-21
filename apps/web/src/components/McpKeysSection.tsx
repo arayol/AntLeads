@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertCircle, CheckCircle, Copy } from 'lucide-react'
+import { AlertCircle, CheckCircle, Copy, Trash2 } from 'lucide-react'
 import { mcpApi, type McpApiKeyItem } from '../services/api'
 import '../data-transfer.css'
 
@@ -42,6 +42,7 @@ const TEXT = {
   statusRevoked: 'Revogada',
   rotate: 'Rotacionar',
   revoke: 'Revogar',
+  delete: 'Excluir',
   never: 'Nunca',
   neverUsed: 'Nunca usada',
   tokenTitle: 'Token gerado',
@@ -54,10 +55,13 @@ const TEXT = {
   createError: 'Não foi possível gerar a chave. Tente novamente.',
   rotateError: 'Não foi possível rotacionar a chave. Tente novamente.',
   revokeError: 'Não foi possível revogar a chave. Tente novamente.',
+  deleteError: 'Não foi possível excluir a chave. Tente novamente.',
   rotateConfirm: 'Rotacionar a chave "{{name}}"? O token atual deixará de funcionar.',
   revokeConfirm: 'Revogar a chave "{{name}}"? Usos deste token deixarão de funcionar.',
+  deleteConfirm: 'Excluir permanentemente a chave "{{name}}"? Esta ação não pode ser desfeita.',
   rotatedMessage: 'Nova chave gerada. O token anterior foi invalidado.',
   revokedMessage: 'Chave revogada.',
+  deletedMessage: 'Chave excluída.',
   usageTitle: 'Como conectar no Claude Code',
   usageCommand:
     'claude mcp add --transport http antleads https://lead.uplay.com.br/mcp --header "Authorization: Bearer SEU_TOKEN"',
@@ -154,6 +158,16 @@ export default function McpKeysSection() {
     onError: (err) => setError(errorDetail(err, TEXT.revokeError)),
   })
 
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => mcpApi.deleteKey(id),
+    onSuccess: () => {
+      setError('')
+      setMessage(TEXT.deletedMessage)
+      invalidate()
+    },
+    onError: (err) => setError(errorDetail(err, TEXT.deleteError)),
+  })
+
   const handleCreate = (event: React.FormEvent) => {
     event.preventDefault()
     setError('')
@@ -184,6 +198,12 @@ export default function McpKeysSection() {
   const handleRevoke = (key: McpApiKeyItem) => {
     if (window.confirm(TEXT.revokeConfirm.replace('{{name}}', key.name))) {
       revokeMutation.mutate(key.id)
+    }
+  }
+
+  const handleDelete = (key: McpApiKeyItem) => {
+    if (window.confirm(TEXT.deleteConfirm.replace('{{name}}', key.name))) {
+      deleteMutation.mutate(key.id)
     }
   }
 
@@ -358,6 +378,16 @@ export default function McpKeysSection() {
                           disabled={key.status === 'revoked' || revokeMutation.isPending}
                         >
                           {TEXT.revoke}
+                        </button>
+                        <button
+                          type="button"
+                          className="ld-btn mcp-key-delete"
+                          onClick={() => handleDelete(key)}
+                          disabled={deleteMutation.isPending}
+                          aria-label={`${TEXT.delete} ${key.name}`}
+                        >
+                          <Trash2 size={14} style={{ verticalAlign: '-2px', marginRight: '4px' }} />
+                          {TEXT.delete}
                         </button>
                       </div>
                     </td>

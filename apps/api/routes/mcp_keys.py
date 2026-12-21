@@ -165,6 +165,19 @@ async def revoke_key(
     return {"key": serialize_key(key)}
 
 
+@router.delete("/keys/{key_id}")
+async def delete_key(
+    key_id: str,
+    db: AsyncSession = Depends(get_db),
+    user: UserORM = Depends(get_session_user),
+):
+    """Permanently delete one of the current user's MCP API keys."""
+    key = await get_owned_key(key_id, user, db)
+    await db.delete(key)
+    await db.commit()
+    return {"deleted": True, "id": key_id}
+
+
 @router.post("/verify")
 async def verify_key(
     payload: VerifyKeyRequest,

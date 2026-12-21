@@ -303,6 +303,11 @@ export const mcpApi = {
     const { data } = await api.post<{ key: McpApiKeyItem }>(`/mcp/keys/${id}/revoke`)
     return data.key
   },
+
+  deleteKey: async (id: string) => {
+    const { data } = await api.delete<{ deleted: boolean; id: string }>(`/mcp/keys/${id}`)
+    return data
+  },
 }
 
 export const teamApi = {

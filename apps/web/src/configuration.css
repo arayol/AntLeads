@@ -99,6 +99,14 @@
   flex-wrap: wrap;
 }
 
+.mcp-key-delete {
+  color: var(--lf-bad);
+}
+
+.mcp-key-delete:hover:not(:disabled) {
+  border-color: var(--lf-bad);
+}
+
 @media (max-width: 640px) {
   .mcp-key-form-grid {
     grid-template-columns: 1fr;
