@@ -4,8 +4,12 @@ from datetime import datetime, timedelta
 from apps.api.services.mcp_keys import (
     RateLimiter,
     generate_api_token,
+    has_scope,
     hash_api_token,
     key_status,
+    normalize_scopes,
+    scopes_as_text,
+    scopes_from_text,
     token_display_prefix,
 )
 
@@ -37,3 +41,20 @@ def test_rate_limiter_window_and_reset():
     assert limiter.allow("key-1", 2, now=200.0) is True
     limiter.reset("key-1")
     assert limiter.allow("key-1", 1, now=201.0) is True
+
+def test_scopes_normalization_and_helpers():
+    assert normalize_scopes(None) == ["leads:read", "leads:write"]
+    assert normalize_scopes(["leads:read", "leads:read"]) == ["leads:read"]
+    assert scopes_from_text(scopes_as_text(["leads:read"])) == ["leads:read"]
+    assert has_scope(["leads:read"], "leads:read") is True
+    assert has_scope(["leads:read"], "leads:write") is False
+    try:
+        normalize_scopes(["admin:all"])
+        assert False, "expected invalid scope error"
+    except ValueError as exc:
+        assert "Invalid scopes" in str(exc)
+    try:
+        normalize_scopes([])
+        assert False, "expected empty scope error"
+    except ValueError as exc:
+        assert "At least one scope" in str(exc)

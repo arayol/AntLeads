@@ -10,7 +10,7 @@ from starlette.responses import JSONResponse
 
 from apps.mcp import service
 from apps.mcp.client import AntLeadsClient, AntLeadsError
-from apps.mcp.context import acting_tag, acting_user
+from apps.mcp.context import acting_scopes, acting_tag, acting_user
 
 mcp = MCPServer(
     "AntLeads",
@@ -37,12 +37,14 @@ def list_leads(
     limit: int = 50,
 ) -> dict[str, Any]:
     """List leads, optionally filtered by search (name/company/email), stage, source or owner."""
+    require_scope("leads:read")
     return service.list_leads(_client(), search=search, stage=stage, source=source, owner=owner, limit=limit)
 
 
 @mcp.tool()
 def get_lead(lead_id: str) -> dict[str, Any]:
     """Get one lead by ID, including contact info and interactions."""
+    require_scope("leads:read")
     return service.get_lead(_client(), lead_id)
 
 
@@ -66,6 +68,7 @@ def create_lead(
     ctx: Context = None,
 ) -> dict[str, Any]:
     """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
+    require_scope("leads:write")
     return service.create_lead(
         _client(),
         name=name,
@@ -107,6 +110,7 @@ def update_lead(
     notes: Optional[str] = None,
 ) -> dict[str, Any]:
     """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. Contact fields are merged with the existing contact_info."""
+    require_scope("leads:write")
     return service.update_lead(
         _client(),
         lead_id=lead_id,
@@ -136,6 +140,7 @@ def add_lead_interaction(
     date: Optional[str] = None,
 ) -> dict[str, Any]:
     """Register an interaction on a lead. interaction_type: call, email, whatsapp, linkedin, meeting, note. date is YYYY-MM-DD (defaults to today)."""
+    require_scope("leads:write")
     return service.add_lead_interaction(
         _client(),
         lead_id=lead_id,
@@ -148,18 +153,21 @@ def add_lead_interaction(
 @mcp.tool()
 def delete_lead(lead_id: str) -> dict[str, Any]:
     """Permanently delete a lead by ID. This cannot be undone."""
+    require_scope("leads:write")
     return service.delete_lead(_client(), lead_id)
 
 
 @mcp.tool()
 def list_team_users() -> dict[str, Any]:
     """List team usernames/responsible names that can be assigned to leads."""
+    require_scope("leads:read")
     return service.list_team_users(_client())
 
 
 @mcp.tool()
 def get_lead_stats() -> dict[str, Any]:
     """Return aggregate lead statistics (totals by stage/source/priority, average score, total value)."""
+    require_scope("leads:read")
     return service.get_lead_stats(_client())
 
 
@@ -188,6 +196,12 @@ def detect_client_tag(ctx: Context) -> Optional[str]:
     return None
 
 
+def require_scope(scope: str) -> None:
+    scopes = acting_scopes.get()
+    if scope not in scopes:
+        raise PermissionError(f"API key does not have the required scope: {scope}")
+
+
 class BearerAuthMiddleware:
     """Require an individual API key Bearer token on every HTTP request."""
 
@@ -199,18 +213,25 @@ class BearerAuthMiddleware:
         self.app = app
         self.client = client
 
-    async def _is_valid(self, provided: str) -> tuple[bool, int, str, Optional[str], Optional[str]]:
+    async def _is_valid(self, provided: str):
         if not provided:
-            return False, 401, "Missing Authorization Bearer token.", None, None
+            return False, 401, "Missing Authorization Bearer token.", None, None, None
         try:
             info = await asyncio.to_thread(self.client.verify_mcp_key, provided)
-            return True, 200, "", (info.get("username") or None), (info.get("name") or None)
+            return (
+                True,
+                200,
+                "",
+                (info.get("username") or None),
+                (info.get("name") or None),
+                info.get("scopes") or ["leads:read", "leads:write"],
+            )
         except AntLeadsError as exc:
             status = exc.status_code if exc.status_code in (401, 403, 429) else 503
             message = str(exc)
             if ":" in message:
                 message = message.split(":", 1)[1].strip()
-            return False, status, message, None, None
+            return False, status, message, None, None, None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http":
@@ -220,7 +241,7 @@ class BearerAuthMiddleware:
             }
             header = headers.get("authorization", "")
             provided = header[7:].strip() if header.lower().startswith("bearer ") else ""
-            valid, status, detail, username, tag = await self._is_valid(provided)
+            valid, status, detail, username, tag, scopes = await self._is_valid(provided)
             if not valid:
                 response_headers = {"WWW-Authenticate": "Bearer"}
                 if status == 429:
@@ -234,6 +255,7 @@ class BearerAuthMiddleware:
                 return
             user_token = acting_user.set(username) if username else None
             tag_token = acting_tag.set(tag) if tag else None
+            scope_token = acting_scopes.set(scopes) if scopes else None
             try:
                 await self.app(scope, receive, send)
             finally:
@@ -241,6 +263,8 @@ class BearerAuthMiddleware:
                     acting_user.reset(user_token)
                 if tag_token is not None:
                     acting_tag.reset(tag_token)
+                if scope_token is not None:
+                    acting_scopes.reset(scope_token)
             return
         await self.app(scope, receive, send)
 

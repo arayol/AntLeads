@@ -21,6 +21,7 @@ import UsersPage from './pages/UsersPage'
 import ConfigurationPage from './pages/ConfigurationPage'
 import ImportPage from './pages/ImportPage'
 import LoginPage from './pages/LoginPage'
+import ChangePasswordModal from './components/ChangePasswordModal'
 import { SettingsProvider, useSettings } from './settings'
 import { useTranslation } from './i18n'
 import { authApi } from './services/api'
@@ -75,6 +76,30 @@ function AppContent() {
 
   if (!user) {
     return <LoginPage />
+  }
+
+  if (user.must_change_password) {
+    return (
+      <div
+        style={{
+          minHeight: '100vh',
+          background: 'var(--color-gray-50)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          padding: '16px',
+        }}
+      >
+        <ChangePasswordModal
+          forced
+          onClose={() => {}}
+          onSuccess={() => {
+            queryClient.setQueryData(['auth'], { ...user, must_change_password: false })
+            queryClient.invalidateQueries({ queryKey: ['auth'] })
+          }}
+        />
+      </div>
+    )
   }
 
   const toggleLabel = collapsed ? t('Expand sidebar') : t('Collapse sidebar')

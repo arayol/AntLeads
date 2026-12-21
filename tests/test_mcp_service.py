@@ -125,3 +125,18 @@ def test_create_lead_adds_agent_tag_without_duplicates():
     assert client.created["tags"] == ["teste", "Claude"]
     service.create_lead(client, name="Tagged Again", tags=["Claude"], agent_tag="Claude")
     assert client.created["tags"] == ["Claude"]
+
+def test_mcp_tool_scope_enforcement():
+    from apps.mcp.context import acting_scopes
+    from apps.mcp.server import require_scope
+
+    token = acting_scopes.set(["leads:read"])
+    try:
+        require_scope("leads:read")
+        try:
+            require_scope("leads:write")
+            assert False, "expected permission error"
+        except PermissionError as exc:
+            assert "leads:write" in str(exc)
+    finally:
+        acting_scopes.reset(token)

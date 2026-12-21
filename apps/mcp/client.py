@@ -4,6 +4,7 @@ import os
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Any, Optional
 
 
@@ -20,7 +21,13 @@ class AntLeadsClient:
 
     def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None):
         self.base_url = (base_url or os.environ.get("ANTLEADS_API_URL") or "http://127.0.0.1:8000").rstrip("/")
-        self.api_key = api_key if api_key is not None else os.environ.get("ANTLEADS_API_KEY", "")
+        if api_key is not None:
+            self.api_key = api_key
+        elif os.environ.get("ANTLEADS_API_KEY_FILE"):
+            path = Path(os.environ["ANTLEADS_API_KEY_FILE"])
+            self.api_key = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+        else:
+            self.api_key = os.environ.get("ANTLEADS_API_KEY", "")
 
     def _request(self, method: str, path: str, payload: Optional[dict] = None, params: Optional[dict] = None) -> Any:
         url = f"{self.base_url}/api/v1{path}"

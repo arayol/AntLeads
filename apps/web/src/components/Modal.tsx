@@ -5,9 +5,10 @@ interface ModalProps {
   title: string
   onClose: () => void
   children: ReactNode
+  hideClose?: boolean
 }
 
-export default function Modal({ title, onClose, children }: ModalProps) {
+export default function Modal({ title, onClose, children, hideClose = false }: ModalProps) {
   const { t } = useTranslation()
 
   return (
@@ -48,21 +49,23 @@ export default function Modal({ title, onClose, children }: ModalProps) {
           <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--color-gray-900)', margin: 0 }}>
             {title}
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('Close')}
-            style={{
-              background: 'none',
-              border: 'none',
-              fontSize: '24px',
-              lineHeight: 1,
-              cursor: 'pointer',
-              color: 'var(--color-gray-500)',
-            }}
-          >
-            &times;
-          </button>
+          {!hideClose && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t('Close')}
+              style={{
+                background: 'none',
+                border: 'none',
+                fontSize: '24px',
+                lineHeight: 1,
+                cursor: 'pointer',
+                color: 'var(--color-gray-500)',
+              }}
+            >
+              &times;
+            </button>
+          )}
         </div>
         {children}
       </div>

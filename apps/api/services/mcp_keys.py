@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Optional
 
 TOKEN_PREFIX = "adk_"
+ALLOWED_SCOPES = ["leads:read", "leads:write"]
+DEFAULT_SCOPES = "leads:read,leads:write"
 
 
 def generate_api_token() -> str:
@@ -64,3 +66,30 @@ class RateLimiter:
 
 
 mcp_rate_limiter = RateLimiter()
+
+
+def normalize_scopes(scopes: Optional[list[str]]) -> list[str]:
+    """Validate and deduplicate requested scopes."""
+    if scopes is None:
+        return ALLOWED_SCOPES.copy()
+    cleaned = [str(scope).strip() for scope in scopes if str(scope).strip()]
+    if not cleaned:
+        raise ValueError("At least one scope is required")
+    invalid = [scope for scope in cleaned if scope not in ALLOWED_SCOPES]
+    if invalid:
+        raise ValueError(f"Invalid scopes: {', '.join(invalid)}")
+    return list(dict.fromkeys(cleaned))
+
+
+def scopes_as_text(scopes: list[str]) -> str:
+    return ",".join(scopes)
+
+
+def scopes_from_text(text: Optional[str]) -> list[str]:
+    if not text:
+        return ALLOWED_SCOPES.copy()
+    return [scope.strip() for scope in text.split(",") if scope.strip()]
+
+
+def has_scope(scopes: list[str], required: str) -> bool:
+    return required in scopes

@@ -117,6 +117,7 @@ class UserORM(Base):
     password_hash = Column(String(255), nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     is_admin = Column(Boolean, nullable=False, default=False)
+    must_change_password = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
@@ -145,11 +146,23 @@ class McpApiKeyORM(Base):
     name = Column(String(100), nullable=False)
     token_hash = Column(String(64), nullable=False, unique=True, index=True)
     token_prefix = Column(String(24), nullable=False)
+    scopes = Column(String(200), nullable=False, default="leads:read,leads:write")
     rate_limit_per_minute = Column(Integer, nullable=False, default=60)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     expires_at = Column(DateTime, nullable=True)
     last_used_at = Column(DateTime, nullable=True)
     revoked_at = Column(DateTime, nullable=True)
+
+
+class McpKeyUsageORM(Base):
+    """Audit log for individual MCP API key usage."""
+
+    __tablename__ = "mcp_key_usage"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    key_id = Column(String(36), nullable=False, index=True)
+    used_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    action = Column(String(120), nullable=False, default="verify")
 
 
 class AppSettingsORM(Base):

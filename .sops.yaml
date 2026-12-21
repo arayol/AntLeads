@@ -1,0 +1,8 @@
+# SOPS + age configuration for AntLeads secrets.
+# Replace the placeholder recipient with the team's age PUBLIC key(s).
+# The private age identity must never be stored on the VPS or in Git.
+creation_rules:
+  - path_regex: ^secrets/(prod|staging)\.enc\.yaml$
+    encrypted_regex: '^(SESSION_SECRET_KEY|SESSION_SECRET_KEY_PREVIOUS|MCP_API_KEY|BOOTSTRAP_TOKEN)$'
+    age:
+      - age1REPLACE_WITH_TEAM_AGE_RECIPIENT

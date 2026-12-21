@@ -273,6 +273,8 @@ export interface McpApiKeyItem {
   id: string
   name: string
   prefix: string
+  scopes?: string[]
+  kid?: string
   rate_limit_per_minute: number
   created_at: string | null
   expires_at: string | null
@@ -287,7 +289,7 @@ export const mcpApi = {
     return data.keys
   },
 
-  createKey: async (payload: { name: string; expires_in_days?: number | null; rate_limit_per_minute: number }) => {
+  createKey: async (payload: { name: string; expires_in_days?: number | null; rate_limit_per_minute: number; scopes?: string[] }) => {
     const { data } = await api.post<{ key: McpApiKeyItem; token: string }>('/mcp/keys', payload)
     return data
   },

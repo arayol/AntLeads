@@ -93,6 +93,7 @@ async def create_user(
         username=username,
         password_hash=hash_password(payload.password),
         is_admin=payload.is_admin,
+        must_change_password=True,
     )
     db.add(user)
     await db.commit()
@@ -138,6 +139,7 @@ async def update_user(
 
     if payload.password is not None:
         user.password_hash = hash_password(payload.password)
+        user.must_change_password = True
 
     await db.commit()
     await db.refresh(user)

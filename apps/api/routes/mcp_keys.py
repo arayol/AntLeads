@@ -8,12 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
-from apps.api.models import McpApiKeyORM, UserORM
+from apps.api.models import McpApiKeyORM, McpKeyUsageORM, UserORM
 from apps.api.services.mcp_keys import (
     generate_api_token,
     hash_api_token,
     key_status,
     mcp_rate_limiter,
+    normalize_scopes,
+    scopes_as_text,
+    scopes_from_text,
     token_display_prefix,
 )
 
@@ -24,6 +27,7 @@ class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     expires_in_days: Optional[int] = Field(default=None, ge=0, le=3650)
     rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    scopes: Optional[list[str]] = None
 
 
 class RotateKeyRequest(BaseModel):
@@ -38,8 +42,10 @@ def serialize_key(key: McpApiKeyORM, now: Optional[datetime] = None) -> dict:
     now = now or datetime.utcnow()
     return {
         "id": str(key.id),
+        "kid": str(key.id),
         "name": key.name,
         "prefix": key.token_prefix,
+        "scopes": scopes_from_text(key.scopes),
         "rate_limit_per_minute": key.rate_limit_per_minute,
         "created_at": key.created_at.isoformat() if key.created_at else None,
         "expires_at": key.expires_at.isoformat() if key.expires_at else None,
@@ -91,6 +97,10 @@ async def create_key(
     name = payload.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="Informe um nome para a chave.")
+    try:
+        scopes = normalize_scopes(payload.scopes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     now = datetime.utcnow()
     token = generate_api_token()
     key = McpApiKeyORM(
@@ -98,6 +108,7 @@ async def create_key(
         name=name,
         token_hash=hash_api_token(token),
         token_prefix=token_display_prefix(token),
+        scopes=scopes_as_text(scopes),
         rate_limit_per_minute=payload.rate_limit_per_minute,
         created_at=now,
         expires_at=(now + timedelta(days=payload.expires_in_days))
@@ -183,12 +194,15 @@ async def verify_key(
         )
 
     key.last_used_at = now
+    db.add(McpKeyUsageORM(key_id=str(key.id), used_at=now, action="verify"))
     await db.commit()
     user = await db.get(UserORM, key.user_id)
     return {
         "valid": True,
+        "kid": str(key.id),
         "key_id": str(key.id),
         "name": key.name,
+        "scopes": scopes_from_text(key.scopes),
         "user_id": str(key.user_id),
         "username": user.username if user else "",
         "rate_limit_per_minute": key.rate_limit_per_minute,

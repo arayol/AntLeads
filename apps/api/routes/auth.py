@@ -35,6 +35,7 @@ def user_to_dict(user: UserORM) -> dict:
         "id": str(user.id),
         "username": user.username,
         "is_admin": bool(user.is_admin),
+        "must_change_password": bool(user.must_change_password),
     }
 
 
@@ -111,5 +112,6 @@ async def change_password(
         )
 
     user.password_hash = hash_password(payload.new_password)
+    user.must_change_password = False
     await db.commit()
     return {"success": True}

@@ -7,9 +7,11 @@ import { useTranslation } from '../i18n'
 
 interface ChangePasswordModalProps {
   onClose: () => void
+  onSuccess?: () => void
+  forced?: boolean
 }
 
-export default function ChangePasswordModal({ onClose }: ChangePasswordModalProps) {
+export default function ChangePasswordModal({ onClose, onSuccess, forced = false }: ChangePasswordModalProps) {
   const { t } = useTranslation()
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -25,6 +27,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
       setCurrentPassword('')
       setNewPassword('')
       setConfirmPassword('')
+      onSuccess?.()
     },
     onError: (err: unknown) => {
       const detail =
@@ -56,7 +59,7 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
   }
 
   return (
-    <Modal title={t('Change password')} onClose={onClose}>
+    <Modal title={t('Change password')} onClose={onClose} hideClose={forced}>
       <form onSubmit={handleSubmit}>
         <div className="form-group">
           <label className="form-label" htmlFor="current-password">
@@ -116,9 +119,11 @@ export default function ChangePasswordModal({ onClose }: ChangePasswordModalProp
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '20px' }}>
-          <button type="button" className="btn btn-secondary" onClick={onClose}>
-            {t('Close')}
-          </button>
+          {!forced && (
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              {t('Close')}
+            </button>
+          )}
           <button type="submit" className="btn btn-primary" disabled={changeMutation.isPending}>
             {changeMutation.isPending ? t('Saving...') : t('Save')}
           </button>

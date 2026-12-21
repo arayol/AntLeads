@@ -21,6 +21,9 @@ const TEXT = {
   expiry365: '1 ano',
   expiryNever: 'Sem expiração',
   rateLabel: 'Limite de requisições por minuto',
+  scopeLabel: 'Permissões',
+  scopeReadWrite: 'Leitura e escrita de leads',
+  scopeRead: 'Somente leitura de leads',
   createButton: 'Gerar chave',
   creating: 'Gerando...',
   listTitle: 'Chaves existentes',
@@ -96,6 +99,7 @@ export default function McpKeysSection() {
   const [name, setName] = useState('')
   const [expiresInDays, setExpiresInDays] = useState('90')
   const [rateLimit, setRateLimit] = useState('60')
+  const [scopeMode, setScopeMode] = useState('read_write')
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [generatedToken, setGeneratedToken] = useState('')
@@ -115,6 +119,7 @@ export default function McpKeysSection() {
         expires_in_days:
           expiresInDays && expiresInDays !== '0' ? Number(expiresInDays) : null,
         rate_limit_per_minute: Math.max(1, Number(rateLimit) || 60),
+        scopes: scopeMode === 'read' ? ['leads:read'] : ['leads:read', 'leads:write'],
       }),
     onSuccess: (data) => {
       setGeneratedToken(data.token)
@@ -270,6 +275,17 @@ export default function McpKeysSection() {
                 value={rateLimit}
                 onChange={(event) => setRateLimit(event.target.value)}
               />
+            </div>
+            <div className="ld-form-row">
+              <label htmlFor="mcp-key-scope">{TEXT.scopeLabel}</label>
+              <select
+                id="mcp-key-scope"
+                value={scopeMode}
+                onChange={(event) => setScopeMode(event.target.value)}
+              >
+                <option value="read_write">{TEXT.scopeReadWrite}</option>
+                <option value="read">{TEXT.scopeRead}</option>
+              </select>
             </div>
           </div>
           <div className="ld-actions">
