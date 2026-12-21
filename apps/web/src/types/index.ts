@@ -57,6 +57,7 @@ export interface ContactInfo {
   website?: string
   site?: string
   linkedin?: string
+  aniversario?: string
   address?: string
   city?: string
   sector?: string

@@ -152,7 +152,8 @@ def test_mcp_create_update_get_and_touch_fields():
         source="linkedin",
         linkedin="linkedin.com/in/ana",
         site="https://acme.shop",
-        next_message="Enviar proposta",
+        aniversario="16 de outubro",
+        proximaMensagem="Enviar proposta",
         touches=[
             {
                 "canal": "linkedin_inmail",
@@ -164,6 +165,7 @@ def test_mcp_create_update_get_and_touch_fields():
     )
     assert client.created["contact_info"]["linkedin"] == "https://www.linkedin.com/in/ana"
     assert client.created["contact_info"]["site"] == "https://acme.shop"
+    assert client.created["contact_info"]["aniversario"] == "16 de outubro"
     assert client.created["contact_info"]["linkedin"].startswith("https://www.linkedin.com/")
     assert client.created["next_message"] == "Enviar proposta"
     assert client.created["touches"][0] == {
@@ -177,17 +179,22 @@ def test_mcp_create_update_get_and_touch_fields():
         client,
         "lead-1",
         linkedin="www.linkedin.com/in/ana-updated",
-        next_message="Follow up",
+        aniversario="16 de outubro",
+        proximaMensagem="Follow up",
         touches=[{"canal": "phone", "resumo": "Ligação", "texto": "Chamada"}],
     )
     assert (
         client.updated[1]["contact_info"]["linkedin"] == "https://www.linkedin.com/in/ana-updated"
     )
+    assert client.updated[1]["contact_info"]["aniversario"] == "16 de outubro"
     assert client.updated[1]["next_message"] == "Follow up"
     assert client.updated[1]["touches"][0]["type"] == "phone"
 
     detail = service.get_lead(client, "lead-1")
     assert detail["touches"] == detail["interactions"]
+    assert detail["proximaMensagem"] == "Old message"
+    with pytest.raises(ValueError):
+        service.update_lead(client, "lead-1", proximaMensagem="x" * 2001)
 
     result = service.add_lead_interaction(
         client, "lead-1", "linkedin_inmail", "Mensagem completa", summary="Resumo"

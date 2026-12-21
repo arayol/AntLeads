@@ -6,7 +6,7 @@ from enum import Enum
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 _LINKEDIN_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 
@@ -45,6 +45,7 @@ class ContactInfo(BaseModel):
     website: str | None = None
     site: str | None = None
     linkedin: str | None = None
+    aniversario: str | None = None
     address: str | None = None
     city: str | None = None
     sector: str | None = None
@@ -151,3 +152,8 @@ class Lead(BaseModel):
     updated_at: datetime | None = None
     contacted_at: datetime | None = None
     closed_at: datetime | None = None
+
+    @computed_field
+    @property
+    def proximaMensagem(self) -> str | None:
+        return self.next_message

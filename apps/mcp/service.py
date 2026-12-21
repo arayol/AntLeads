@@ -84,7 +84,11 @@ def get_lead(client: AntLeadsClient, lead_id: str) -> dict:
         raise ValueError("lead_id is required")
     lead = client.get_lead(lead_id.strip())
     if isinstance(lead, dict):
-        lead = {**lead, "touches": lead.get("interactions", [])}
+        lead = {
+            **lead,
+            "touches": lead.get("interactions", []),
+            "proximaMensagem": lead.get("proximaMensagem", lead.get("next_message")),
+        }
     return lead
 
 
@@ -105,7 +109,9 @@ def create_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    aniversario: str | None = None,
     next_message: str | None = None,
+    proximaMensagem: str | None = None,
     touches: list[dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
@@ -122,6 +128,9 @@ def create_lead(
         raise ValueError("score must be between 0 and 100")
     if estimated_value is not None and estimated_value < 0:
         raise ValueError("estimated_value must be zero or greater")
+    next_message = proximaMensagem if proximaMensagem is not None else next_message
+    if next_message is not None and len(next_message) > 2000:
+        raise ValueError("proximaMensagem must be at most 2000 characters")
     contact_info = {
         key: value
         for key, value in {
@@ -133,6 +142,7 @@ def create_lead(
             "city": city,
             "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
+            "aniversario": aniversario,
         }.items()
         if value is not None
     }
@@ -183,7 +193,9 @@ def update_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    aniversario: str | None = None,
     next_message: str | None = None,
+    proximaMensagem: str | None = None,
     touches: list[dict] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
@@ -197,6 +209,9 @@ def update_lead(
         raise ValueError("score must be between 0 and 100")
     if estimated_value is not None and estimated_value < 0:
         raise ValueError("estimated_value must be zero or greater")
+    next_message = proximaMensagem if proximaMensagem is not None else next_message
+    if next_message is not None and len(next_message) > 2000:
+        raise ValueError("proximaMensagem must be at most 2000 characters")
 
     existing = client.get_lead(lead_id.strip())
     updates = {}
@@ -228,6 +243,7 @@ def update_lead(
             "city": city,
             "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
+            "aniversario": aniversario,
         }.items()
         if value is not None
     }
@@ -293,8 +309,10 @@ def list_lead_options() -> dict:
             "score": "integer from 0 to 100",
             "next_action_date": "YYYY-MM-DD or empty string to clear",
             "next_message": "draft/guidance for the next outreach, max 2000 chars",
-            "linkedin": "LinkedIn profile URL in contact_info.linkedin",
+            "linkedin": "LinkedIn profile URL in contact_info.linkedin (normalized https://www.linkedin.com/...)",
             "site": "company website URL in contact_info.site",
+            "aniversario": "short birthday text in contact_info.aniversario, e.g. '16 de outubro'",
+            "proximaMensagem": "next outreach draft; alias next_message, max 2000 chars",
             "touches": "list of {type/channel, date, summary, text} appended to lead history",
             "owner": "team user or responsible name already used in AntLeads",
             "tags": "list of strings",

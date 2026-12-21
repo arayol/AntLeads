@@ -69,13 +69,15 @@ def create_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    aniversario: str | None = None,
     next_message: str | None = None,
+    proximaMensagem: str | None = None,
     touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
     ctx: Context = None,
 ) -> dict[str, Any]:
-    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. linkedin/site are URLs stored in contact_info. next_message is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history. owner defaults to the authenticated API key user when omitted."""
+    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. linkedin/site are URLs stored in contact_info; aniversario is short birthday text (e.g. '16 de outubro') stored in contact_info. proximaMensagem (alias next_message) is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history. owner defaults to the authenticated API key user when omitted."""
     require_scope("leads:write")
     return service.create_lead(
         _client(),
@@ -94,7 +96,9 @@ def create_lead(
         city=city,
         linkedin=linkedin,
         site=site,
+        aniversario=aniversario,
         next_message=next_message,
+        proximaMensagem=proximaMensagem,
         touches=touches,
         tags=tags,
         notes=notes,
@@ -120,12 +124,14 @@ def update_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    aniversario: str | None = None,
     next_message: str | None = None,
+    proximaMensagem: str | None = None,
     touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
 ) -> dict[str, Any]:
-    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. linkedin/site are merged into contact_info; next_message is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history."""
+    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. linkedin/site/aniversario are merged into contact_info; proximaMensagem (alias next_message) is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history."""
     require_scope("leads:write")
     return service.update_lead(
         _client(),
@@ -145,7 +151,9 @@ def update_lead(
         city=city,
         linkedin=linkedin,
         site=site,
+        aniversario=aniversario,
         next_message=next_message,
+        proximaMensagem=proximaMensagem,
         touches=touches,
         tags=tags,
         notes=notes,

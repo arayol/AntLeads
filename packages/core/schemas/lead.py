@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
 
 from packages.core.models.lead import (
     ContactInfo,
@@ -109,6 +109,11 @@ class LeadResponse(BaseModel):
     updated_at: datetime
     contacted_at: datetime | None
     closed_at: datetime | None
+
+    @computed_field
+    @property
+    def proximaMensagem(self) -> str | None:
+        return self.next_message
 
 
 class InteractionCreateRequest(BaseModel):

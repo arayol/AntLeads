@@ -8,7 +8,7 @@ from starlette.requests import Request
 
 from apps.api.database import Base
 from apps.api.routes.leads import add_interaction, create_lead, update_lead
-from packages.core.models.lead import InteractionType
+from packages.core.models.lead import ContactInfo, InteractionType, normalize_linkedin_url
 from packages.core.schemas.lead import (
     InteractionCreateRequest,
     LeadCreateRequest,
@@ -35,9 +35,14 @@ def test_normalize_linkedin_url_variants():
         == "https://www.linkedin.com/in/cesar-dib-50bab532"
     )
     assert normalize_linkedin_url("www.linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
-    assert normalize_linkedin_url("https://linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert (
+        normalize_linkedin_url("https://linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    )
     assert normalize_linkedin_url("http://linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
-    assert normalize_linkedin_url("https://www.linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert (
+        normalize_linkedin_url("https://www.linkedin.com/in/ana")
+        == "https://www.linkedin.com/in/ana"
+    )
     assert normalize_linkedin_url("  linkedin.com/in/ana  ") == "https://www.linkedin.com/in/ana"
     assert normalize_linkedin_url(None) is None
     assert ContactInfo(linkedin="linkedin.com/in/ana").linkedin == "https://www.linkedin.com/in/ana"
@@ -47,7 +52,11 @@ def test_schema_accepts_new_fields_and_aliases_and_limits_next_message():
     payload = LeadCreateRequest(
         name="Ana",
         source="linkedin",
-        contact_info={"linkedin": "linkedin.com/in/ana", "site": "https://acme.shop"},
+        contact_info={
+            "linkedin": "linkedin.com/in/ana",
+            "site": "https://acme.shop",
+            "aniversario": "16 de outubro",
+        },
         proximaMensagem="Follow up tomorrow",
         toques=[
             {
@@ -61,6 +70,7 @@ def test_schema_accepts_new_fields_and_aliases_and_limits_next_message():
     assert payload.next_message == "Follow up tomorrow"
     assert payload.contact_info.linkedin == "https://www.linkedin.com/in/ana"
     assert payload.contact_info.site == "https://acme.shop"
+    assert payload.contact_info.aniversario == "16 de outubro"
     assert payload.touches[0].type == InteractionType.LINKEDIN_INMAIL
     assert payload.touches[0].summary == "InMail enviado"
     assert payload.touches[0].text == "Texto completo do toque"
@@ -83,6 +93,7 @@ async def test_create_update_and_add_touch_persist_unified_history():
                 contact_info={
                     "linkedin": "https://www.linkedin.com/in/ana",
                     "site": "https://acme.shop",
+                    "aniversario": "16 de outubro",
                 },
                 next_message="Enviar proposta",
                 touches=[
@@ -99,7 +110,9 @@ async def test_create_update_and_add_touch_persist_unified_history():
         )
         assert created.contact_info.linkedin == "https://www.linkedin.com/in/ana"
         assert created.contact_info.site == "https://acme.shop"
+        assert created.contact_info.aniversario == "16 de outubro"
         assert created.next_message == "Enviar proposta"
+        assert created.model_dump()["proximaMensagem"] == "Enviar proposta"
         assert len(created.interactions) == 1
         assert created.interactions[0].summary == "Conexão aceita"
         assert created.interactions[0].type == InteractionType.LINKEDIN

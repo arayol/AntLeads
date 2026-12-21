@@ -25,8 +25,8 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 | --- | --- |
 | `list_leads` | List leads with optional `search`, `stage`, `source`, `owner`, `limit`. |
 | `get_lead` | Get a lead by ID with contact info, next message and touches/interactions (`touches` alias). |
-| `create_lead` | Create a lead (name, source, stage, score, value, owner, next action, LinkedIn, site, next message, contacts, tags, notes, optional touches). |
-| `update_lead` | Update only provided fields; contact fields are merged into `contact_info`, `next_message` and optional `touches` are supported. |
+| `create_lead` | Create a lead (name, source, stage, score, value, owner, next action, LinkedIn, site, birthday, next message, contacts, tags, notes, optional touches). |
+| `update_lead` | Update only provided fields; contact fields are merged into `contact_info`, `aniversario`, `proximaMensagem`/`next_message` and optional `touches` are supported. |
 | `add_lead_interaction` | Register a touch/interaction (`call`, `email`, `whatsapp`, `linkedin`, `linkedin_inmail`, `meeting`, `phone`, `note`) with `summary` and full `text`. |
 | `delete_lead` | Permanently delete a lead by ID (cannot be undone). |
 | `list_team_users` | Team usernames/responsible names that can be assigned to leads. |

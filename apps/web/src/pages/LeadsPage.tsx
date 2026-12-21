@@ -738,6 +738,7 @@ function LeadDrawer({
   const [city, setCity] = useState(lead.contact_info?.city ?? '')
   const [linkedin, setLinkedin] = useState(lead.contact_info?.linkedin ?? '')
   const [site, setSite] = useState(lead.contact_info?.site ?? lead.contact_info?.website ?? '')
+  const [aniversario, setAniversario] = useState(lead.contact_info?.aniversario ?? '')
   const [nextMessage, setNextMessage] = useState(lead.next_message ?? '')
   const [notes, setNotes] = useState(lead.notes ?? '')
   const [emailError, setEmailError] = useState('')
@@ -789,6 +790,7 @@ function LeadDrawer({
           city: city.trim(),
           linkedin: normalizeLinkedInUrl(linkedin),
           site: site.trim(),
+          aniversario: aniversario.trim(),
         },
         next_message: nextMessage.trim() ? nextMessage : null,
         notes,
@@ -981,6 +983,16 @@ function LeadDrawer({
             <div>
               <label htmlFor="d-cidade">{t('City')}</label>
               <input id="d-cidade" value={city} onChange={(event) => setCity(event.target.value)} />
+            </div>
+            <div>
+              <label htmlFor="d-aniversario">{t('Birthday')}</label>
+              <input
+                id="d-aniversario"
+                type="text"
+                placeholder={t('e.g. October 16')}
+                value={aniversario}
+                onChange={(event) => setAniversario(event.target.value)}
+              />
             </div>
             <div>
               <label htmlFor="d-linkedin">LinkedIn</label>

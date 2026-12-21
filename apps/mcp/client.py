@@ -153,6 +153,7 @@ class AntLeadsClient:
                         "city",
                         "linkedin",
                         "site",
+                        "aniversario",
                     )
                     if (lead.get("contact_info") or {}).get(key)
                 },
