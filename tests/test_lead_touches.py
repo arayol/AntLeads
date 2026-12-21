@@ -134,8 +134,9 @@ async def test_create_update_and_add_touch_persist_unified_history():
         )
         assert updated.next_message == "Ligar amanhã"
         assert len(updated.interactions) == 2
-        assert updated.interactions[-1].type == InteractionType.PHONE
-        assert updated.interactions[-1].summary == "Ligação"
+        assert updated.interactions[0].type == InteractionType.PHONE
+        assert updated.interactions[0].summary == "Ligação"
+        assert updated.interactions[1].type == InteractionType.LINKEDIN
 
         interaction = await add_interaction(
             created.id,
