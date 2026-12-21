@@ -1,6 +1,6 @@
 """Lead API endpoints."""
+
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
 from apps.api.models import InteractionORM, LeadORM, UserORM
+from apps.api.services.task_automation import TaskAutomationService
 from packages.core.models.lead import ContactInfo, Lead, LeadInteraction, LeadStage
 from packages.core.schemas.lead import (
     InteractionCreateRequest,
@@ -21,7 +22,6 @@ from packages.core.schemas.lead import (
     LeadUpdateRequest,
 )
 from packages.ml.lead_scoring import auto_tag_lead, score_lead, suggest_lead_priority
-from apps.api.services.task_automation import TaskAutomationService
 
 router = APIRouter()
 
@@ -35,7 +35,9 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
         stage=lead_orm.stage,
         priority=lead_orm.priority,
         score=lead_orm.score,
-        contact_info=ContactInfo(**lead_orm.contact_info) if lead_orm.contact_info else ContactInfo(),
+        contact_info=(
+            ContactInfo(**lead_orm.contact_info) if lead_orm.contact_info else ContactInfo()
+        ),
         tags=lead_orm.tags or [],
         product_interest=lead_orm.product_interest,
         estimated_value=lead_orm.estimated_value,
@@ -64,7 +66,7 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
     )
 
 
-async def resolve_valid_owner(db: AsyncSession, owner: Optional[str]) -> Optional[str]:
+async def resolve_valid_owner(db: AsyncSession, owner: str | None) -> str | None:
     """Validate that an owner is an active registered user."""
     if owner is None:
         return None
@@ -74,7 +76,7 @@ async def resolve_valid_owner(db: AsyncSession, owner: Optional[str]) -> Optiona
     result = await db.execute(
         select(UserORM).where(
             func.lower(UserORM.username) == cleaned.lower(),
-            UserORM.is_active == True,  # noqa: E712
+            UserORM.is_active.is_(True),
         )
     )
     user = result.scalar_one_or_none()
@@ -157,9 +159,9 @@ async def create_lead(
 async def list_leads(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=500),
-    stage: Optional[LeadStage] = None,
-    source: Optional[str] = None,
-    search: Optional[str] = None,
+    stage: LeadStage | None = None,
+    source: str | None = None,
+    search: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     """List leads with pagination and filtering."""
@@ -247,7 +249,11 @@ async def update_lead(
         lead_orm.contacted_at = datetime.utcnow()
 
     # Track closed_at
-    if request.stage and request.stage in [LeadStage.WON, LeadStage.LOST] and not lead_orm.closed_at:
+    if (
+        request.stage
+        and request.stage in [LeadStage.WON, LeadStage.LOST]
+        and not lead_orm.closed_at
+    ):
         lead_orm.closed_at = datetime.utcnow()
 
     lead_orm.updated_at = datetime.utcnow()
@@ -344,11 +350,13 @@ async def import_leads(
             successful += 1
         except Exception as e:
             failed += 1
-            errors.append({
-                "index": idx,
-                "name": lead_data.name,
-                "error": str(e),
-            })
+            errors.append(
+                {
+                    "index": idx,
+                    "name": lead_data.name,
+                    "error": str(e),
+                }
+            )
 
     await db.commit()
 
@@ -370,23 +378,18 @@ async def get_lead_stats(
     total_leads = result.scalar_one()
 
     # By stage
-    result = await db.execute(
-        select(LeadORM.stage, func.count(LeadORM.id))
-        .group_by(LeadORM.stage)
-    )
+    result = await db.execute(select(LeadORM.stage, func.count(LeadORM.id)).group_by(LeadORM.stage))
     by_stage = {str(stage): count for stage, count in result.all()}
 
     # By source
     result = await db.execute(
-        select(LeadORM.source, func.count(LeadORM.id))
-        .group_by(LeadORM.source)
+        select(LeadORM.source, func.count(LeadORM.id)).group_by(LeadORM.source)
     )
     by_source = {str(source): count for source, count in result.all()}
 
     # By priority
     result = await db.execute(
-        select(LeadORM.priority, func.count(LeadORM.id))
-        .group_by(LeadORM.priority)
+        select(LeadORM.priority, func.count(LeadORM.id)).group_by(LeadORM.priority)
     )
     by_priority = {str(priority): count for priority, count in result.all()}
 
@@ -396,8 +399,7 @@ async def get_lead_stats(
 
     # Total estimated value
     result = await db.execute(
-        select(func.sum(LeadORM.estimated_value))
-        .where(LeadORM.estimated_value.isnot(None))
+        select(func.sum(LeadORM.estimated_value)).where(LeadORM.estimated_value.isnot(None))
     )
     total_estimated_value = result.scalar_one() or 0.0
 

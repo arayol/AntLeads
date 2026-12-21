@@ -1,4 +1,5 @@
 """Administrative CLI helpers (bootstrap admin without static passwords)."""
+
 import argparse
 import asyncio
 import getpass
@@ -58,7 +59,9 @@ async def _run_create_admin(username: str) -> None:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="antleads-admin")
     sub = parser.add_subparsers(dest="command", required=True)
-    create = sub.add_parser("create-admin", help="create an admin user with an interactive password prompt")
+    create = sub.add_parser(
+        "create-admin", help="create an admin user with an interactive password prompt"
+    )
     create.add_argument("--username", required=True)
     args = parser.parse_args(argv)
     if args.command == "create-admin":

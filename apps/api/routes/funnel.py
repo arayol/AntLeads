@@ -1,6 +1,6 @@
 """Funnel analytics API endpoints."""
+
 from datetime import datetime
-from typing import Optional
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
@@ -16,8 +16,8 @@ router = APIRouter()
 
 @router.get("/", response_model=FunnelResponse)
 async def get_funnel(
-    start_date: Optional[datetime] = Query(None),
-    end_date: Optional[datetime] = Query(None),
+    start_date: datetime | None = Query(None),
+    end_date: datetime | None = Query(None),
     db: AsyncSession = Depends(get_db),
 ):
     """Get sales funnel data with conversion metrics."""

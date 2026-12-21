@@ -1,4 +1,5 @@
 """Password hashing helpers."""
+
 import bcrypt
 
 

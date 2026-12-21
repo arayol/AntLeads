@@ -1,23 +1,21 @@
 """Widget API endpoints."""
+
 import secrets
-from typing import List
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.config import settings
 from apps.api.database import get_db
-from apps.api.models import WidgetORM, LeadORM
+from apps.api.models import LeadORM, WidgetORM
 from packages.core.models.lead import LeadSource
 from packages.core.schemas.widget import (
-    WidgetCreateRequest,
-    WidgetUpdateRequest,
     WidgetConfigResponse,
+    WidgetCreateRequest,
     WidgetFormSubmission,
+    WidgetUpdateRequest,
 )
 from packages.ml.lead_scoring import auto_tag_lead, score_lead, suggest_lead_priority
 
@@ -106,10 +104,7 @@ async def get_widget_config(
 ):
     """Get public widget configuration (for embedding)."""
     result = await db.execute(
-        select(WidgetORM).where(
-            WidgetORM.widget_id == widget_id,
-            WidgetORM.is_active == True
-        )
+        select(WidgetORM).where(WidgetORM.widget_id == widget_id, WidgetORM.is_active.is_(True))
     )
     widget = result.scalar_one_or_none()
 
@@ -139,10 +134,7 @@ async def submit_widget_form(
     """Handle form submission from widget."""
     # Verify widget exists and is active
     result = await db.execute(
-        select(WidgetORM).where(
-            WidgetORM.widget_id == widget_id,
-            WidgetORM.is_active == True
-        )
+        select(WidgetORM).where(WidgetORM.widget_id == widget_id, WidgetORM.is_active.is_(True))
     )
     widget = result.scalar_one_or_none()
 
@@ -150,7 +142,7 @@ async def submit_widget_form(
         raise HTTPException(status_code=404, detail="Widget not found")
 
     # Create lead from submission
-    from packages.core.models.lead import Lead, ContactInfo
+    from packages.core.models.lead import ContactInfo, Lead
 
     temp_lead = Lead(
         name=submission.name,

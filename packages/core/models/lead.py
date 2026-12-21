@@ -1,8 +1,8 @@
 """Lead-related business models."""
+
 from datetime import datetime
-from typing import Optional
-from uuid import UUID
 from enum import Enum
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -10,15 +10,15 @@ from pydantic import BaseModel, Field
 class ContactInfo(BaseModel):
     """Contact information for leads."""
 
-    email: Optional[str] = None
-    phone: Optional[str] = None
-    company: Optional[str] = None
-    title: Optional[str] = None
-    website: Optional[str] = None
-    address: Optional[str] = None
-    city: Optional[str] = None
-    sector: Optional[str] = None
-    country: Optional[str] = None
+    email: str | None = None
+    phone: str | None = None
+    company: str | None = None
+    title: str | None = None
+    website: str | None = None
+    address: str | None = None
+    city: str | None = None
+    sector: str | None = None
+    country: str | None = None
 
 
 class LeadSource(str, Enum):
@@ -71,42 +71,42 @@ class InteractionType(str, Enum):
 class LeadInteraction(BaseModel):
     """A registered interaction with a lead."""
 
-    id: Optional[UUID] = None
+    id: UUID | None = None
     type: InteractionType
     text: str
     date: str
-    created_at: Optional[datetime] = None
+    created_at: datetime | None = None
 
 
 class Lead(BaseModel):
     """Lead business model."""
 
-    id: Optional[UUID] = None
+    id: UUID | None = None
     name: str
     source: LeadSource
-    stage: Optional[LeadStage] = LeadStage.NEW
-    priority: Optional[LeadPriority] = LeadPriority.MEDIUM
-    score: Optional[int] = 0
+    stage: LeadStage | None = LeadStage.NEW
+    priority: LeadPriority | None = LeadPriority.MEDIUM
+    score: int | None = 0
     contact_info: ContactInfo
     tags: list[str] = Field(default_factory=list)
-    product_interest: Optional[str] = None
-    estimated_value: Optional[float] = None
-    notes: Optional[str] = None
-    owner: Optional[str] = None
-    next_action_date: Optional[str] = None
+    product_interest: str | None = None
+    estimated_value: float | None = None
+    notes: str | None = None
+    owner: str | None = None
+    next_action_date: str | None = None
     interactions: list[LeadInteraction] = Field(default_factory=list)
 
     # Source tracking
-    utm_source: Optional[str] = None
-    utm_medium: Optional[str] = None
-    utm_campaign: Optional[str] = None
-    referrer_url: Optional[str] = None
+    utm_source: str | None = None
+    utm_medium: str | None = None
+    utm_campaign: str | None = None
+    referrer_url: str | None = None
 
     # Assignment
-    assigned_to: Optional[UUID] = None
+    assigned_to: UUID | None = None
 
     # Timestamps
-    created_at: Optional[datetime] = None
-    updated_at: Optional[datetime] = None
-    contacted_at: Optional[datetime] = None
-    closed_at: Optional[datetime] = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    contacted_at: datetime | None = None
+    closed_at: datetime | None = None

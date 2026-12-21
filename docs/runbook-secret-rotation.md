@@ -13,24 +13,37 @@
 1. Generate/obtain team age keypair on the operator machine:
    `age-keygen -o key.txt`; store `key.txt` in the password manager/offline backup; put only the
    `age1...` public recipient in `.sops.yaml`.
-2. Create real secret values locally and encrypt:
+2. Create real secret values locally and encrypt them with SOPS (do not overwrite the real
+   `secrets/prod.enc.yaml` with placeholders; JSON/YAML values are 64-char hex):
    ```bash
-   cp secrets/prod.enc.yaml secrets/prod.yaml   # edit placeholders with new random values
-   sops --encrypt --in-place secrets/prod.enc.yaml
-   rm secrets/prod.yaml
+   export SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt"
+   cat > secrets/prod.yaml <<'YAML'
+   SESSION_SECRET_KEY: "<new random value>"
+   MCP_API_KEY: "<another random value>"
+   YAML
+   sops --encrypt secrets/prod.yaml > secrets/prod.enc.yaml
+   rm -f secrets/prod.yaml   # or edit encrypted file with: sops secrets/prod.enc.yaml
    ```
+   Never commit `secrets/prod.yaml`; it is ignored by `.gitignore`.
    Values: `SESSION_SECRET_KEY` (>=32 random bytes, e.g. `openssl rand -hex 32`),
    `MCP_API_KEY` (>=32 random bytes), optional `SESSION_SECRET_KEY_PREVIOUS` during rotation only.
+   Do **not** set `SESSION_SECRET_KEY_PREVIOUS` on the first cutover from the compromised key.
 3. Update VPS compose to use file-based env (`_FILE`) and Compose secrets/bind mounts (see
    `docker-compose.example.yml`) and `APP_ENV=production`; remove all secret values from
-   `environment:`. Keep a backup copy of the old compose locally if rollback is needed.
-4. Deploy with `ENV_NAME=prod scripts/deploy.sh` (run from this repo on the operator workstation).
-5. Verify:
+   `environment:`. Back up the old compose with `chmod 600` only during the window and delete the
+   plaintext-secret backup after validation.
+4. Deploy with `SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt" ENV_NAME=prod scripts/deploy.sh`
+   (run from this repo on the operator workstation). The script decrypts locally, injects root-owned
+   `0400` files into `/run/antleads/secrets` on the VPS via a one-shot Docker helper (no sudo needed),
+   removes any stale previous-key file, validates compose, rebuilds/recreates with `--force-recreate`,
+   and fails if secret names appear in `docker inspect`/`printenv`.
+5. Verify without printing secret values:
    ```bash
-   docker inspect antleads-test --format '{{.Config.Env}}' | grep -E 'SESSION_SECRET_KEY=|MCP_API_KEY=|INITIAL_PASSWORD='
-   # expected: no matches (only *_FILE paths)
-   docker exec antleads-test printenv | grep -E 'SESSION_SECRET_KEY=|MCP_API_KEY=|INITIAL_PASSWORD='
-   # expected: no matches
+   docker inspect antleads-test --format '{{range .Config.Env}}{{println .}}{{end}}' | awk -F= '/^(SESSION_SECRET_KEY|MCP_API_KEY|INITIAL_PASSWORD)=/{found=1} END{exit found}'
+   # expected: exit 0 (no plaintext secret env names)
+   docker exec antleads-test sh -c 'for v in SESSION_SECRET_KEY MCP_API_KEY INITIAL_PASSWORD; do test -z "$(printenv "$v")" || exit 1; done'
+   docker exec antleads-test stat -c '%a %U:%G %n' /run/secrets/session_secret_key /run/secrets/mcp_api_key
+   # expected: 400 root:root /run/secrets/...
    curl -fsS https://lead.uplay.com.br/health
    ```
 6. Rotate/invalidate old credentials: revoke old MCP keys in **Configuration → MCP**, generate new

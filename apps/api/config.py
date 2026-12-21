@@ -1,8 +1,8 @@
 """Application configuration with file-based secret loading."""
+
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import List
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     PUBLIC_BASE_URL: str = ""
 
     # CORS
-    CORS_ORIGINS: List[str] = ["http://localhost:3000", "http://localhost:5173", "*"]
+    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:5173", "*"]
 
     # Database
     DATABASE_URL: str = "sqlite+aiosqlite:///./antleads.db"
@@ -73,13 +73,16 @@ class Settings(BaseSettings):
         name: str,
         file_path: str,
         value: str,
+        supplied_directly: bool,
         required_in_prod: bool = True,
     ) -> str:
         production = self.is_production
-        if production and os.environ.get(name):
+        if production and supplied_directly:
             raise ValueError(
-                f"{name} must be provided through {name}_FILE in production; direct environment values are not accepted"
+                f"{name} must be provided through {name}_FILE in production; direct values are not accepted"
             )
+        if production and required_in_prod and not file_path:
+            raise ValueError(f"{name}_FILE is required in production")
         if file_path:
             resolved = _read_secret_file(file_path, name)
         else:
@@ -91,32 +94,42 @@ class Settings(BaseSettings):
                 raise ValueError(f"{name} must be at least {MIN_SECRET_LENGTH} characters")
         return resolved
 
+    def _file_path(self, name: str) -> str:
+        value = getattr(self, f"{name}_FILE") or os.environ.get(f"{name}_FILE", "")
+        return value.strip() if isinstance(value, str) else ""
+
+    def _provided_directly(self, name: str, explicit_fields: set[str]) -> bool:
+        return name in explicit_fields or bool(os.environ.get(name))
+
     @model_validator(mode="after")
     def load_file_secrets(self):
+        explicit_fields = set(self.model_fields_set)
         self.SESSION_SECRET_KEY = self._resolve_secret(
             "SESSION_SECRET_KEY",
-            self.SESSION_SECRET_KEY_FILE or os.environ.get("SESSION_SECRET_KEY_FILE", ""),
+            self._file_path("SESSION_SECRET_KEY"),
             self.SESSION_SECRET_KEY,
+            self._provided_directly("SESSION_SECRET_KEY", explicit_fields),
         )
-        previous_file = self.SESSION_SECRET_KEY_PREVIOUS_FILE or os.environ.get(
-            "SESSION_SECRET_KEY_PREVIOUS_FILE", ""
-        )
-        if previous_file:
+        previous_file = self._file_path("SESSION_SECRET_KEY_PREVIOUS")
+        previous_direct = self._provided_directly("SESSION_SECRET_KEY_PREVIOUS", explicit_fields)
+        if previous_file or previous_direct or self.SESSION_SECRET_KEY_PREVIOUS:
             self.SESSION_SECRET_KEY_PREVIOUS = self._resolve_secret(
                 "SESSION_SECRET_KEY_PREVIOUS",
                 previous_file,
                 self.SESSION_SECRET_KEY_PREVIOUS,
+                previous_direct,
                 required_in_prod=False,
             )
         self.MCP_API_KEY = self._resolve_secret(
             "MCP_API_KEY",
-            self.MCP_API_KEY_FILE or os.environ.get("MCP_API_KEY_FILE", ""),
+            self._file_path("MCP_API_KEY"),
             self.MCP_API_KEY,
+            self._provided_directly("MCP_API_KEY", explicit_fields),
         )
         return self
 
 
-@lru_cache()
+@lru_cache
 def get_settings() -> Settings:
     """Get cached settings instance."""
     return Settings()

@@ -1,8 +1,9 @@
 """FastAPI application for AntLeads."""
+
 import re
 import secrets
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -13,7 +14,19 @@ from sqlalchemy import text
 
 from apps.api.config import settings
 from apps.api.database import engine, init_db
-from apps.api.routes import admin, auth, automation, data as data_routes, funnel, leads, mcp_keys, settings as settings_routes, tasks, team, widgets
+from apps.api.routes import (
+    admin,
+    auth,
+    automation,
+    funnel,
+    leads,
+    mcp_keys,
+    tasks,
+    team,
+    widgets,
+)
+from apps.api.routes import data as data_routes
+from apps.api.routes import settings as settings_routes
 from apps.api.session import DualKeySessionMiddleware
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -51,9 +64,7 @@ async def ensure_auth_schema():
                     "BOOLEAN NOT NULL DEFAULT 0"
                 )
             )
-            await conn.execute(
-                text("UPDATE users SET must_change_password = 1 WHERE is_admin = 1")
-            )
+            await conn.execute(text("UPDATE users SET must_change_password = 1 WHERE is_admin = 1"))
         mcp_columns_result = await conn.execute(text("PRAGMA table_info(mcp_api_keys)"))
         mcp_columns = {row[1] for row in mcp_columns_result.fetchall()}
         if mcp_columns and "scopes" not in mcp_columns:
@@ -83,10 +94,7 @@ async def ensure_lead_schema():
             )
         )
         await conn.execute(
-            text(
-                "UPDATE leads SET stage = 'LOST' "
-                "WHERE stage IN ('ARCHIVED', 'archived')"
-            )
+            text("UPDATE leads SET stage = 'LOST' " "WHERE stage IN ('ARCHIVED', 'archived')")
         )
         await conn.execute(
             text(
@@ -106,7 +114,6 @@ async def lifespan(app: FastAPI):
     await ensure_lead_schema()
     yield
     # Shutdown
-    pass
 
 
 app = FastAPI(
@@ -167,7 +174,7 @@ def parse_previous_key_expiry(value: str):
     try:
         parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
         if parsed.tzinfo is not None:
-            parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+            parsed = parsed.astimezone(UTC).replace(tzinfo=None)
         return parsed
     except ValueError as exc:
         raise ValueError("SESSION_SECRET_KEY_PREVIOUS_EXPIRES_AT must be an ISO datetime") from exc
@@ -178,9 +185,7 @@ app.add_middleware(
     DualKeySessionMiddleware,
     secret_key=settings.SESSION_SECRET_KEY,
     previous_secret_key=settings.SESSION_SECRET_KEY_PREVIOUS,
-    previous_expires_at=parse_previous_key_expiry(
-        settings.SESSION_SECRET_KEY_PREVIOUS_EXPIRES_AT
-    ),
+    previous_expires_at=parse_previous_key_expiry(settings.SESSION_SECRET_KEY_PREVIOUS_EXPIRES_AT),
     session_cookie=settings.SESSION_COOKIE_NAME,
     max_age=settings.SESSION_MAX_AGE,
     same_site="lax",

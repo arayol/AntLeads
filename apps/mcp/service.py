@@ -1,5 +1,4 @@
 """Tool logic for the AntLeads MCP server."""
-from typing import Optional
 
 from apps.mcp.client import AntLeadsClient
 from apps.mcp.context import get_acting_tag, get_acting_user
@@ -21,25 +20,23 @@ SOURCES = [
 INTERACTION_TYPES = ["call", "email", "whatsapp", "linkedin", "meeting", "note"]
 
 
-def _validate_choice(value: Optional[str], allowed: list[str], field: str) -> None:
+def _validate_choice(value: str | None, allowed: list[str], field: str) -> None:
     if value is not None and value not in allowed:
         raise ValueError(f"Invalid {field}: {value!r}. Allowed values: {', '.join(allowed)}")
 
 
 def list_leads(
     client: AntLeadsClient,
-    search: Optional[str] = None,
-    stage: Optional[str] = None,
-    source: Optional[str] = None,
-    owner: Optional[str] = None,
+    search: str | None = None,
+    stage: str | None = None,
+    source: str | None = None,
+    owner: str | None = None,
     limit: int = 50,
 ) -> dict:
     """List leads with optional filters."""
     _validate_choice(stage, STAGES, "stage")
     _validate_choice(source, SOURCES, "source")
-    return client.list_leads(
-        search=search, stage=stage, source=source, owner=owner, limit=limit
-    )
+    return client.list_leads(search=search, stage=stage, source=source, owner=owner, limit=limit)
 
 
 def get_lead(client: AntLeadsClient, lead_id: str) -> dict:
@@ -54,19 +51,19 @@ def create_lead(
     name: str,
     source: str = "referral",
     stage: str = "new",
-    score: Optional[int] = None,
-    estimated_value: Optional[float] = None,
-    owner: Optional[str] = None,
-    next_action_date: Optional[str] = None,
-    email: Optional[str] = None,
-    phone: Optional[str] = None,
-    company: Optional[str] = None,
-    title: Optional[str] = None,
-    sector: Optional[str] = None,
-    city: Optional[str] = None,
-    tags: Optional[list[str]] = None,
-    notes: Optional[str] = None,
-    agent_tag: Optional[str] = None,
+    score: int | None = None,
+    estimated_value: float | None = None,
+    owner: str | None = None,
+    next_action_date: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    company: str | None = None,
+    title: str | None = None,
+    sector: str | None = None,
+    city: str | None = None,
+    tags: list[str] | None = None,
+    notes: str | None = None,
+    agent_tag: str | None = None,
 ) -> dict:
     """Create a lead. stage must be one of new/contacted/qualified/proposal/won/lost."""
     if not name or not name.strip():
@@ -119,21 +116,21 @@ def create_lead(
 def update_lead(
     client: AntLeadsClient,
     lead_id: str,
-    name: Optional[str] = None,
-    source: Optional[str] = None,
-    stage: Optional[str] = None,
-    score: Optional[int] = None,
-    estimated_value: Optional[float] = None,
-    owner: Optional[str] = None,
-    next_action_date: Optional[str] = None,
-    email: Optional[str] = None,
-    phone: Optional[str] = None,
-    company: Optional[str] = None,
-    title: Optional[str] = None,
-    sector: Optional[str] = None,
-    city: Optional[str] = None,
-    tags: Optional[list[str]] = None,
-    notes: Optional[str] = None,
+    name: str | None = None,
+    source: str | None = None,
+    stage: str | None = None,
+    score: int | None = None,
+    estimated_value: float | None = None,
+    owner: str | None = None,
+    next_action_date: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    company: str | None = None,
+    title: str | None = None,
+    sector: str | None = None,
+    city: str | None = None,
+    tags: list[str] | None = None,
+    notes: str | None = None,
 ) -> dict:
     """Update fields of an existing lead; contact fields are merged into contact_info."""
     if not lead_id or not lead_id.strip():
@@ -189,7 +186,7 @@ def add_lead_interaction(
     lead_id: str,
     interaction_type: str,
     text: str,
-    date: Optional[str] = None,
+    date: str | None = None,
 ) -> dict:
     """Register an interaction on a lead."""
     if not lead_id or not lead_id.strip():
@@ -197,9 +194,7 @@ def add_lead_interaction(
     if not text or not text.strip():
         raise ValueError("text is required")
     _validate_choice(interaction_type, INTERACTION_TYPES, "interaction_type")
-    interaction = client.add_interaction(
-        lead_id.strip(), interaction_type, text.strip(), date=date
-    )
+    interaction = client.add_interaction(lead_id.strip(), interaction_type, text.strip(), date=date)
     return {"interaction": interaction}
 
 

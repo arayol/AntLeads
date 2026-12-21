@@ -1,8 +1,8 @@
 """Interface settings API endpoints."""
+
 import base64
 import binascii
 import re
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -27,9 +27,9 @@ LOGO_MAGIC_BYTES = {
 class SettingsUpdateRequest(BaseModel):
     """Partial update payload for interface settings."""
 
-    logo_data_url: Optional[str] = None
-    theme: Optional[str] = None
-    language: Optional[str] = None
+    logo_data_url: str | None = None
+    theme: str | None = None
+    language: str | None = None
 
 
 def serialize_settings(settings: AppSettingsORM) -> dict:
@@ -65,7 +65,7 @@ def validate_logo_data_url(data_url: str) -> str:
     try:
         raw = base64.b64decode(encoded, validate=True)
     except (binascii.Error, ValueError):
-        raise HTTPException(status_code=400, detail="Invalid logo encoding")
+        raise HTTPException(status_code=400, detail="Invalid logo encoding") from None
 
     if not raw:
         raise HTTPException(status_code=400, detail="Logo file is empty")

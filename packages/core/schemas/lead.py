@@ -1,6 +1,6 @@
 """Lead API schemas."""
+
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -20,39 +20,39 @@ class LeadCreateRequest(BaseModel):
 
     name: str = Field(..., min_length=1, max_length=200)
     source: LeadSource
-    stage: Optional[LeadStage] = None
-    score: Optional[int] = Field(default=None, ge=0, le=100)
+    stage: LeadStage | None = None
+    score: int | None = Field(default=None, ge=0, le=100)
     contact_info: ContactInfo = Field(default_factory=ContactInfo)
     tags: list[str] = Field(default_factory=list)
-    product_interest: Optional[str] = None
-    estimated_value: Optional[float] = Field(default=None, ge=0)
-    notes: Optional[str] = None
-    owner: Optional[str] = None
-    next_action_date: Optional[str] = None
+    product_interest: str | None = None
+    estimated_value: float | None = Field(default=None, ge=0)
+    notes: str | None = None
+    owner: str | None = None
+    next_action_date: str | None = None
 
     # Source tracking
-    utm_source: Optional[str] = None
-    utm_medium: Optional[str] = None
-    utm_campaign: Optional[str] = None
-    referrer_url: Optional[str] = None
+    utm_source: str | None = None
+    utm_medium: str | None = None
+    utm_campaign: str | None = None
+    referrer_url: str | None = None
 
 
 class LeadUpdateRequest(BaseModel):
     """Request schema for updating a lead."""
 
-    name: Optional[str] = Field(None, min_length=1, max_length=200)
-    source: Optional[LeadSource] = None
-    stage: Optional[LeadStage] = None
-    priority: Optional[LeadPriority] = None
-    score: Optional[int] = Field(None, ge=0, le=100)
-    contact_info: Optional[ContactInfo] = None
-    tags: Optional[list[str]] = None
-    product_interest: Optional[str] = None
-    estimated_value: Optional[float] = Field(None, ge=0)
-    notes: Optional[str] = None
-    owner: Optional[str] = None
-    next_action_date: Optional[str] = None
-    assigned_to: Optional[UUID] = None
+    name: str | None = Field(None, min_length=1, max_length=200)
+    source: LeadSource | None = None
+    stage: LeadStage | None = None
+    priority: LeadPriority | None = None
+    score: int | None = Field(None, ge=0, le=100)
+    contact_info: ContactInfo | None = None
+    tags: list[str] | None = None
+    product_interest: str | None = None
+    estimated_value: float | None = Field(None, ge=0)
+    notes: str | None = None
+    owner: str | None = None
+    next_action_date: str | None = None
+    assigned_to: UUID | None = None
 
 
 class LeadResponse(BaseModel):
@@ -66,21 +66,21 @@ class LeadResponse(BaseModel):
     score: int
     contact_info: ContactInfo
     tags: list[str]
-    product_interest: Optional[str]
-    estimated_value: Optional[float]
-    notes: Optional[str]
-    owner: Optional[str] = None
-    next_action_date: Optional[str] = None
+    product_interest: str | None
+    estimated_value: float | None
+    notes: str | None
+    owner: str | None = None
+    next_action_date: str | None = None
     interactions: list[LeadInteraction] = Field(default_factory=list)
-    utm_source: Optional[str]
-    utm_medium: Optional[str]
-    utm_campaign: Optional[str]
-    referrer_url: Optional[str]
-    assigned_to: Optional[UUID]
+    utm_source: str | None
+    utm_medium: str | None
+    utm_campaign: str | None
+    referrer_url: str | None
+    assigned_to: UUID | None
     created_at: datetime
     updated_at: datetime
-    contacted_at: Optional[datetime]
-    closed_at: Optional[datetime]
+    contacted_at: datetime | None
+    closed_at: datetime | None
 
 
 class InteractionCreateRequest(BaseModel):
@@ -88,7 +88,7 @@ class InteractionCreateRequest(BaseModel):
 
     type: InteractionType
     text: str = Field(..., min_length=1, max_length=4000)
-    date: Optional[str] = None
+    date: str | None = None
 
 
 class LeadListResponse(BaseModel):

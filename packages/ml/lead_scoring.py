@@ -1,5 +1,4 @@
 """AI scoring and tagging service."""
-from typing import List
 
 from packages.core.models.lead import ContactInfo, Lead, LeadPriority, LeadSource
 
@@ -77,7 +76,7 @@ class LeadScorer:
 
         return min(score, 25)
 
-    def suggest_tags(self, lead: Lead) -> List[str]:
+    def suggest_tags(self, lead: Lead) -> list[str]:
         """AI-powered tag suggestions based on lead attributes."""
         tags = []
 
@@ -106,8 +105,12 @@ class LeadScorer:
             tags.append("paid-traffic")
 
         # Contact completeness
-        if (lead.contact_info.email and lead.contact_info.phone and
-            lead.contact_info.company and lead.contact_info.title):
+        if (
+            lead.contact_info.email
+            and lead.contact_info.phone
+            and lead.contact_info.company
+            and lead.contact_info.title
+        ):
             tags.append("complete-profile")
 
         # Product interest
@@ -144,7 +147,7 @@ def score_lead(lead: Lead) -> int:
     return scorer.calculate_score(lead)
 
 
-def auto_tag_lead(lead: Lead) -> List[str]:
+def auto_tag_lead(lead: Lead) -> list[str]:
     """Generate automatic tags for a lead."""
     return scorer.suggest_tags(lead)
 

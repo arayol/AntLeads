@@ -1,5 +1,4 @@
 """Tests for admin bootstrap CLI and forced password-change flag."""
-from datetime import datetime
 
 import pytest
 from sqlalchemy import func, select

@@ -1,10 +1,10 @@
 """Helpers for individual MCP API keys."""
+
 import hashlib
 import secrets
 import time
 from collections import defaultdict, deque
 from datetime import datetime
-from typing import Optional
 
 TOKEN_PREFIX = "adk_"
 ALLOWED_SCOPES = ["leads:read", "leads:write"]
@@ -27,9 +27,9 @@ def token_display_prefix(token: str) -> str:
 
 
 def key_status(
-    revoked_at: Optional[datetime],
-    expires_at: Optional[datetime],
-    now: Optional[datetime] = None,
+    revoked_at: datetime | None,
+    expires_at: datetime | None,
+    now: datetime | None = None,
 ) -> str:
     """Return active, expired or revoked."""
     if revoked_at is not None:
@@ -47,7 +47,7 @@ class RateLimiter:
         self.window_seconds = window_seconds
         self._hits: dict[str, deque] = defaultdict(deque)
 
-    def allow(self, key: str, limit: int, now: Optional[float] = None) -> bool:
+    def allow(self, key: str, limit: int, now: float | None = None) -> bool:
         now = time.time() if now is None else now
         hits = self._hits[key]
         cutoff = now - self.window_seconds
@@ -58,7 +58,7 @@ class RateLimiter:
         hits.append(now)
         return True
 
-    def reset(self, key: Optional[str] = None) -> None:
+    def reset(self, key: str | None = None) -> None:
         if key is None:
             self._hits.clear()
         else:
@@ -68,7 +68,7 @@ class RateLimiter:
 mcp_rate_limiter = RateLimiter()
 
 
-def normalize_scopes(scopes: Optional[list[str]]) -> list[str]:
+def normalize_scopes(scopes: list[str] | None) -> list[str]:
     """Validate and deduplicate requested scopes."""
     if scopes is None:
         return ALLOWED_SCOPES.copy()
@@ -85,7 +85,7 @@ def scopes_as_text(scopes: list[str]) -> str:
     return ",".join(scopes)
 
 
-def scopes_from_text(text: Optional[str]) -> list[str]:
+def scopes_from_text(text: str | None) -> list[str]:
     if not text:
         return ALLOWED_SCOPES.copy()
     return [scope.strip() for scope in text.split(",") if scope.strip()]

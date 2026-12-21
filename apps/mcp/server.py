@@ -1,16 +1,17 @@
 """AntLeads MCP server (stdio and Streamable HTTP)."""
+
 import asyncio
 import os
-from typing import Any, Optional
+from typing import Any
 
 import uvicorn
-from mcp.server import MCPServer
-from mcp.server.mcpserver import Context
 from starlette.responses import JSONResponse
 
 from apps.mcp import service
 from apps.mcp.client import AntLeadsClient, AntLeadsError
-from apps.mcp.context import acting_scopes, acting_tag, acting_user
+from apps.mcp.context import acting_scopes, acting_tag, acting_user, get_acting_scopes
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
 
 mcp = MCPServer(
     "AntLeads",
@@ -30,15 +31,17 @@ def _client() -> AntLeadsClient:
 
 @mcp.tool()
 def list_leads(
-    search: Optional[str] = None,
-    stage: Optional[str] = None,
-    source: Optional[str] = None,
-    owner: Optional[str] = None,
+    search: str | None = None,
+    stage: str | None = None,
+    source: str | None = None,
+    owner: str | None = None,
     limit: int = 50,
 ) -> dict[str, Any]:
     """List leads, optionally filtered by search (name/company/email), stage, source or owner."""
     require_scope("leads:read")
-    return service.list_leads(_client(), search=search, stage=stage, source=source, owner=owner, limit=limit)
+    return service.list_leads(
+        _client(), search=search, stage=stage, source=source, owner=owner, limit=limit
+    )
 
 
 @mcp.tool()
@@ -53,18 +56,18 @@ def create_lead(
     name: str,
     source: str = "referral",
     stage: str = "new",
-    score: Optional[int] = None,
-    estimated_value: Optional[float] = None,
-    owner: Optional[str] = None,
-    next_action_date: Optional[str] = None,
-    email: Optional[str] = None,
-    phone: Optional[str] = None,
-    company: Optional[str] = None,
-    title: Optional[str] = None,
-    sector: Optional[str] = None,
-    city: Optional[str] = None,
-    tags: Optional[list[str]] = None,
-    notes: Optional[str] = None,
+    score: int | None = None,
+    estimated_value: float | None = None,
+    owner: str | None = None,
+    next_action_date: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    company: str | None = None,
+    title: str | None = None,
+    sector: str | None = None,
+    city: str | None = None,
+    tags: list[str] | None = None,
+    notes: str | None = None,
     ctx: Context = None,
 ) -> dict[str, Any]:
     """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
@@ -93,21 +96,21 @@ def create_lead(
 @mcp.tool()
 def update_lead(
     lead_id: str,
-    name: Optional[str] = None,
-    source: Optional[str] = None,
-    stage: Optional[str] = None,
-    score: Optional[int] = None,
-    estimated_value: Optional[float] = None,
-    owner: Optional[str] = None,
-    next_action_date: Optional[str] = None,
-    email: Optional[str] = None,
-    phone: Optional[str] = None,
-    company: Optional[str] = None,
-    title: Optional[str] = None,
-    sector: Optional[str] = None,
-    city: Optional[str] = None,
-    tags: Optional[list[str]] = None,
-    notes: Optional[str] = None,
+    name: str | None = None,
+    source: str | None = None,
+    stage: str | None = None,
+    score: int | None = None,
+    estimated_value: float | None = None,
+    owner: str | None = None,
+    next_action_date: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    company: str | None = None,
+    title: str | None = None,
+    sector: str | None = None,
+    city: str | None = None,
+    tags: list[str] | None = None,
+    notes: str | None = None,
 ) -> dict[str, Any]:
     """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. Contact fields are merged with the existing contact_info."""
     require_scope("leads:write")
@@ -137,7 +140,7 @@ def add_lead_interaction(
     lead_id: str,
     interaction_type: str,
     text: str,
-    date: Optional[str] = None,
+    date: str | None = None,
 ) -> dict[str, Any]:
     """Register an interaction on a lead. interaction_type: call, email, whatsapp, linkedin, meeting, note. date is YYYY-MM-DD (defaults to today)."""
     require_scope("leads:write")
@@ -177,7 +180,7 @@ def list_lead_options() -> dict[str, Any]:
     return service.list_lead_options()
 
 
-def detect_client_tag(ctx: Context) -> Optional[str]:
+def detect_client_tag(ctx: Context) -> str | None:
     """Identify Claude/Gemini/other MCP clients from initialize clientInfo."""
     try:
         params = ctx.session.client_params
@@ -197,7 +200,7 @@ def detect_client_tag(ctx: Context) -> Optional[str]:
 
 
 def require_scope(scope: str) -> None:
-    scopes = acting_scopes.get()
+    scopes = get_acting_scopes()
     if scope not in scopes:
         raise PermissionError(f"API key does not have the required scope: {scope}")
 
@@ -247,7 +250,10 @@ class BearerAuthMiddleware:
                 if status == 429:
                     response_headers["Retry-After"] = "60"
                 response = JSONResponse(
-                    {"error": "unauthorized" if status != 429 else "rate_limited", "detail": detail},
+                    {
+                        "error": "unauthorized" if status != 429 else "rate_limited",
+                        "detail": detail,
+                    },
                     status_code=status,
                     headers=response_headers,
                 )

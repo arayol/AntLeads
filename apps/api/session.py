@@ -1,8 +1,9 @@
 """Dual-key signed session cookies (current + previous rotation key)."""
+
 import json
 from base64 import b64decode, b64encode
 from datetime import datetime
-from typing import Any, Literal, Optional
+from typing import Any, Literal
 
 from itsdangerous import TimestampSigner
 from itsdangerous.exc import BadSignature
@@ -22,8 +23,8 @@ def sign_session_value(secret_key: str, data: dict[str, Any]) -> str:
 def unsign_session_value(
     secret_key: str,
     cookie_value: str,
-    max_age: Optional[int],
-) -> Optional[dict[str, Any]]:
+    max_age: int | None,
+) -> dict[str, Any] | None:
     """Validate and decode a session cookie with one key."""
     signer = TimestampSigner(str(secret_key))
     try:
@@ -34,7 +35,7 @@ def unsign_session_value(
         return None
 
 
-def previous_key_is_active(expires_at: Optional[datetime]) -> bool:
+def previous_key_is_active(expires_at: datetime | None) -> bool:
     if expires_at is None:
         return True
     return datetime.utcnow() < expires_at
@@ -48,13 +49,13 @@ class DualKeySessionMiddleware:
         app: ASGIApp,
         secret_key: str,
         previous_secret_key: str = "",
-        previous_expires_at: Optional[datetime] = None,
+        previous_expires_at: datetime | None = None,
         session_cookie: str = "session",
-        max_age: Optional[int] = 14 * 24 * 60 * 60,
+        max_age: int | None = 14 * 24 * 60 * 60,
         path: str = "/",
         same_site: Literal["lax", "strict", "none"] = "lax",
         https_only: bool = False,
-        domain: Optional[str] = None,
+        domain: str | None = None,
         partitioned: bool = False,
     ) -> None:
         self.app = app
@@ -88,9 +89,7 @@ class DualKeySessionMiddleware:
             cookie_value = connection.cookies[self.session_cookie]
             loaded = unsign_session_value(self.secret_key, cookie_value, self.max_age)
             if loaded is None and self._can_use_previous():
-                loaded = unsign_session_value(
-                    self.previous_secret_key, cookie_value, self.max_age
-                )
+                loaded = unsign_session_value(self.previous_secret_key, cookie_value, self.max_age)
                 refresh_cookie = loaded is not None
             if loaded is not None:
                 scope["session"] = Session(loaded)
@@ -100,7 +99,7 @@ class DualKeySessionMiddleware:
         else:
             scope["session"] = Session()
 
-        def cookie_header(value: str, max_age: Optional[int]) -> str:
+        def cookie_header(value: str, max_age: int | None) -> str:
             max_age_part = f"Max-Age={max_age}; " if max_age is not None else ""
             return (
                 f"{self.session_cookie}={value}; path={self.path}; "

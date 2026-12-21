@@ -1,4 +1,5 @@
 """Tests for the rule-based lead scoring and automatic tags."""
+
 from packages.core.models.lead import ContactInfo, Lead, LeadPriority, LeadSource
 from packages.ml.lead_scoring import priority_for_score, score_lead, scorer
 

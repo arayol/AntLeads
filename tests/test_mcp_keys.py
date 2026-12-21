@@ -1,4 +1,5 @@
 """Tests for individual MCP API key helpers."""
+
 from datetime import datetime, timedelta
 
 from apps.api.services.mcp_keys import (
@@ -42,6 +43,7 @@ def test_rate_limiter_window_and_reset():
     limiter.reset("key-1")
     assert limiter.allow("key-1", 1, now=201.0) is True
 
+
 def test_scopes_normalization_and_helpers():
     assert normalize_scopes(None) == ["leads:read", "leads:write"]
     assert normalize_scopes(["leads:read", "leads:read"]) == ["leads:read"]
@@ -50,11 +52,11 @@ def test_scopes_normalization_and_helpers():
     assert has_scope(["leads:read"], "leads:write") is False
     try:
         normalize_scopes(["admin:all"])
-        assert False, "expected invalid scope error"
+        raise AssertionError("expected invalid scope error")
     except ValueError as exc:
         assert "Invalid scopes" in str(exc)
     try:
         normalize_scopes([])
-        assert False, "expected empty scope error"
+        raise AssertionError("expected empty scope error")
     except ValueError as exc:
         assert "At least one scope" in str(exc)

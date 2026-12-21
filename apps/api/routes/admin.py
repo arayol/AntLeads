@@ -1,5 +1,4 @@
 """Admin user management API endpoints."""
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -25,9 +24,9 @@ class CreateUserRequest(BaseModel):
 class UpdateUserRequest(BaseModel):
     """Update user request payload."""
 
-    password: Optional[str] = Field(default=None, min_length=MIN_PASSWORD_LENGTH)
-    is_active: Optional[bool] = None
-    is_admin: Optional[bool] = None
+    password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH)
+    is_active: bool | None = None
+    is_admin: bool | None = None
 
 
 def serialize_admin_user(user: UserORM) -> dict:
@@ -40,7 +39,7 @@ def serialize_admin_user(user: UserORM) -> dict:
 
 async def require_admin(request: Request, db: AsyncSession = Depends(get_db)) -> UserORM:
     """Dependency: current user must be an active admin."""
-    user_id: Optional[str] = request.session.get("user_id")
+    user_id: str | None = request.session.get("user_id")
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -56,8 +55,8 @@ async def count_other_active_admins(db: AsyncSession, exclude_id: str) -> int:
     """Count active admins excluding the given user id."""
     result = await db.execute(
         select(func.count(UserORM.id)).where(
-            UserORM.is_admin == True,  # noqa: E712
-            UserORM.is_active == True,  # noqa: E712
+            UserORM.is_admin.is_(True),
+            UserORM.is_active.is_(True),
             UserORM.id != exclude_id,
         )
     )
@@ -83,9 +82,7 @@ async def create_user(
 ):
     """Create a new user."""
     username = payload.username.strip().lower()
-    existing = await db.execute(
-        select(UserORM).where(func.lower(UserORM.username) == username)
-    )
+    existing = await db.execute(select(UserORM).where(func.lower(UserORM.username) == username))
     if existing.scalar_one_or_none() is not None:
         raise HTTPException(status_code=409, detail="Username already exists")
 

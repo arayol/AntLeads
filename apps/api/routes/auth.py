@@ -1,5 +1,4 @@
 """Authentication API endpoints."""
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -47,9 +46,7 @@ async def login(
 ):
     """Authenticate a user and start a session."""
     username = payload.username.strip().lower()
-    result = await db.execute(
-        select(UserORM).where(func.lower(UserORM.username) == username)
-    )
+    result = await db.execute(select(UserORM).where(func.lower(UserORM.username) == username))
     user = result.scalar_one_or_none()
 
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
@@ -69,7 +66,7 @@ async def logout(request: Request):
 @router.get("/me")
 async def get_me(request: Request, db: AsyncSession = Depends(get_db)):
     """Return the currently authenticated user."""
-    user_id: Optional[str] = request.session.get("user_id")
+    user_id: str | None = request.session.get("user_id")
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated")
 
@@ -88,7 +85,7 @@ async def change_password(
     db: AsyncSession = Depends(get_db),
 ):
     """Change the password of the currently authenticated user."""
-    user_id: Optional[str] = request.session.get("user_id")
+    user_id: str | None = request.session.get("user_id")
     if not user_id:
         raise HTTPException(status_code=401, detail="Not authenticated")
 

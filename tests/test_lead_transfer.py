@@ -1,4 +1,5 @@
 """Tests for lead export/import validation and transactional import."""
+
 from datetime import datetime
 
 import pytest
@@ -120,17 +121,13 @@ def test_decimal_values_with_comma_and_dot():
         responsibles=["Rayol"],
     )
     assert result["rows"][0]["values"]["value"] == 12500.0
-    negative = validate_rows(
-        [make_row(value="-10")], existing_leads=[], responsibles=["Rayol"]
-    )
+    negative = validate_rows([make_row(value="-10")], existing_leads=[], responsibles=["Rayol"])
     assert negative["rows"][0]["status"] == "error"
     assert "Valor inválido" in negative["rows"][0]["errors"][0]
 
 
 def test_invalid_stage_returns_row_error():
-    result = validate_rows(
-        [make_row(stage="Talvez")], existing_leads=[], responsibles=["Rayol"]
-    )
+    result = validate_rows([make_row(stage="Talvez")], existing_leads=[], responsibles=["Rayol"])
     assert result["summary"]["error"] == 1
     assert result["rows"][0]["status"] == "error"
     assert "Etapa inválida" in result["rows"][0]["errors"][0]
@@ -138,9 +135,13 @@ def test_invalid_stage_returns_row_error():
 
 def test_duplicate_modes_ignore_update_empty_and_overwrite():
     existing = [make_existing_lead()]
-    row = make_row(interactions=[{"tipo": "Ligação", "data": "2026-12-01", "texto": "Primeiro contato"}])
+    row = make_row(
+        interactions=[{"tipo": "Ligação", "data": "2026-12-01", "texto": "Primeiro contato"}]
+    )
 
-    ignored = validate_rows([row], existing_leads=existing, responsibles=["Rayol"], duplicate_mode="ignore")
+    ignored = validate_rows(
+        [row], existing_leads=existing, responsibles=["Rayol"], duplicate_mode="ignore"
+    )
     assert ignored["summary"]["ignore"] == 1
     assert ignored["rows"][0]["status"] == "ignore"
 
@@ -225,9 +226,19 @@ async def test_import_failure_in_the_middle_rolls_back_everything():
         event.remove(LeadORM, "before_insert", fail_second_insert)
         await engine.dispose()
 
+
 def test_missing_score_uses_scoring_algorithm():
     result = validate_rows(
-        [make_row(score="", source="Indicação", value="50000", email="score@example.com", title="Diretora", phone="(11) 99999-8888")],
+        [
+            make_row(
+                score="",
+                source="Indicação",
+                value="50000",
+                email="score@example.com",
+                title="Diretora",
+                phone="(11) 99999-8888",
+            )
+        ],
         existing_leads=[],
         responsibles=["Rayol"],
     )

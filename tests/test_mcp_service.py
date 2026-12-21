@@ -1,4 +1,5 @@
 """Tests for the MCP tool service layer (using a fake API client)."""
+
 import pytest
 
 from apps.mcp import service
@@ -103,6 +104,7 @@ def test_list_leads_validates_choices_and_list_options():
     assert "archived" not in options["stages"]
     assert "linkedin" in options["sources"]
 
+
 def test_delete_lead_and_team_users_and_acting_user_owner():
     from apps.mcp.context import acting_user
 
@@ -119,12 +121,14 @@ def test_delete_lead_and_team_users_and_acting_user_owner():
         acting_user.reset(token)
     assert client.created["owner"] == "agente-vendas"
 
+
 def test_create_lead_adds_agent_tag_without_duplicates():
     client = FakeClient()
     service.create_lead(client, name="Tagged", tags=["teste"], agent_tag="Claude")
     assert client.created["tags"] == ["teste", "Claude"]
     service.create_lead(client, name="Tagged Again", tags=["Claude"], agent_tag="Claude")
     assert client.created["tags"] == ["Claude"]
+
 
 def test_mcp_tool_scope_enforcement():
     from apps.mcp.context import acting_scopes
@@ -135,8 +139,30 @@ def test_mcp_tool_scope_enforcement():
         require_scope("leads:read")
         try:
             require_scope("leads:write")
-            assert False, "expected permission error"
+            raise AssertionError("expected permission error")
         except PermissionError as exc:
             assert "leads:write" in str(exc)
     finally:
         acting_scopes.reset(token)
+
+
+def test_mcp_client_reads_key_file_and_rejects_direct_env_in_production(tmp_path, monkeypatch):
+    from apps.mcp.client import AntLeadsClient
+
+    for name in ["ANTLEADS_API_KEY", "ANTLEADS_API_KEY_FILE", "ANTLEADS_API_URL", "APP_ENV"]:
+        monkeypatch.delenv(name, raising=False)
+    key_file = tmp_path / "mcp_api_key"
+    key_file.write_text("file-based-test-key\n")
+    monkeypatch.setenv("ANTLEADS_API_KEY_FILE", str(key_file))
+    assert AntLeadsClient().api_key == "file-based-test-key"
+
+    monkeypatch.delenv("ANTLEADS_API_KEY_FILE")
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("ANTLEADS_API_KEY", "direct-env-test-key")
+    with pytest.raises(RuntimeError, match="ANTLEADS_API_KEY_FILE"):
+        AntLeadsClient()
+
+    monkeypatch.delenv("ANTLEADS_API_KEY")
+    monkeypatch.setenv("ANTLEADS_API_KEY_FILE", str(tmp_path / "missing"))
+    with pytest.raises(RuntimeError, match="missing or unreadable"):
+        AntLeadsClient()

@@ -1,9 +1,9 @@
 """Lead export/import API endpoints (admin only)."""
+
 import csv
 import io
 import json
 from datetime import datetime
-from typing import Optional
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.database import get_db
 from apps.api.models import DataTransferLogORM, LeadORM, UserORM
 from apps.api.routes.admin import require_admin
-from apps.api.services.team import get_team_responsibles
 from apps.api.services.lead_transfer import (
     ALLOWED_STAGE_LABELS,
     CSV_FIELDS,
@@ -35,6 +34,7 @@ from apps.api.services.lead_transfer import (
     suggest_mapping,
     validate_rows,
 )
+from apps.api.services.team import get_team_responsibles
 
 router = APIRouter()
 
@@ -42,23 +42,23 @@ STAGE_LABELS = dict(ALLOWED_STAGE_LABELS)
 
 
 class ExportFilters(BaseModel):
-    search: Optional[str] = None
-    owner: Optional[str] = None
+    search: str | None = None
+    owner: str | None = None
 
 
 class ExportPreviewRequest(BaseModel):
-    filters: Optional[ExportFilters] = None
-    scope: Optional[str] = "all"
+    filters: ExportFilters | None = None
+    scope: str | None = "all"
 
 
 class ExportRequest(BaseModel):
     format: str = "csv"
-    filters: Optional[ExportFilters] = None
-    scope: Optional[str] = "all"
-    fields: Optional[list[str]] = None
+    filters: ExportFilters | None = None
+    scope: str | None = "all"
+    fields: list[str] | None = None
 
 
-def format_number(value: Optional[float]) -> str:
+def format_number(value: float | None) -> str:
     """Format a numeric value without currency and with a decimal point."""
     return f"{float(value or 0):.2f}"
 
@@ -71,7 +71,7 @@ def format_created_date(value) -> str:
     return ""
 
 
-def filter_records(records: list[dict], filters: Optional[ExportFilters]) -> list[dict]:
+def filter_records(records: list[dict], filters: ExportFilters | None) -> list[dict]:
     if not filters:
         return records
     search = (filters.search or "").strip().lower()
@@ -93,7 +93,6 @@ def filter_records(records: list[dict], filters: Optional[ExportFilters]) -> lis
     return result
 
 
-
 async def load_existing_leads(db: AsyncSession) -> tuple[list[LeadORM], list[dict]]:
     result = await db.execute(select(LeadORM).order_by(LeadORM.created_at.desc()))
     leads = list(result.scalars().all())
@@ -105,7 +104,7 @@ async def save_log(
     kind: str,
     username: str,
     file_format: str,
-    filename: Optional[str],
+    filename: str | None,
     row_count: int,
     result: str,
 ) -> None:
@@ -304,7 +303,7 @@ async def export_leads(
     )
 
 
-def parse_upload_filename(filename: Optional[str]) -> tuple[str, str]:
+def parse_upload_filename(filename: str | None) -> tuple[str, str]:
     original = filename or "arquivo"
     if "." not in original:
         return original, ""
@@ -312,7 +311,7 @@ def parse_upload_filename(filename: Optional[str]) -> tuple[str, str]:
     return original, ext
 
 
-def parse_mapping_form(mapping: Optional[str], headers: list[str]) -> dict[str, Optional[str]]:
+def parse_mapping_form(mapping: str | None, headers: list[str]) -> dict[str, str | None]:
     try:
         raw_mapping = json.loads(mapping) if mapping else {}
     except json.JSONDecodeError as exc:
@@ -331,9 +330,9 @@ def parse_mapping_form(mapping: Optional[str], headers: list[str]) -> dict[str, 
 
 async def prepare_validation(
     db: AsyncSession,
-    filename: Optional[str],
+    filename: str | None,
     data: bytes,
-    mapping_raw: Optional[str],
+    mapping_raw: str | None,
     duplicate_mode: str,
 ) -> dict:
     original_filename, ext = parse_upload_filename(filename)
@@ -362,7 +361,9 @@ async def prepare_validation(
         headers = parsed["headers"]
         rows = parsed["rows"]
         if not headers:
-            raise HTTPException(status_code=400, detail="O arquivo CSV está vazio ou sem cabeçalho.")
+            raise HTTPException(
+                status_code=400, detail="O arquivo CSV está vazio ou sem cabeçalho."
+            )
         suggested, auto_unrecognized = suggest_mapping(headers)
         if mapping_raw:
             mapping = parse_mapping_form(mapping_raw, headers)
@@ -427,7 +428,7 @@ def preview_row_display(row: dict) -> dict:
 @router.post("/import/preview")
 async def import_preview(
     file: UploadFile = File(...),
-    mapping: Optional[str] = Form(None),
+    mapping: str | None = Form(None),
     duplicate_mode: str = Form("ignore"),
     db: AsyncSession = Depends(get_db),
     _admin: UserORM = Depends(require_admin),
@@ -453,7 +454,7 @@ async def import_preview(
 @router.post("/import/commit")
 async def import_commit(
     file: UploadFile = File(...),
-    mapping: Optional[str] = Form(None),
+    mapping: str | None = Form(None),
     duplicate_mode: str = Form("ignore"),
     db: AsyncSession = Depends(get_db),
     admin: UserORM = Depends(require_admin),
@@ -487,7 +488,7 @@ async def import_commit(
         raise HTTPException(
             status_code=500,
             detail="Falha ao gravar a importação. Nenhum dado foi gravado. Verifique o arquivo e tente novamente.",
-        )
+        ) from None
 
     try:
         await save_log(

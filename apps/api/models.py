@@ -1,8 +1,20 @@
 """SQLAlchemy ORM models."""
+
 from datetime import datetime
 from uuid import uuid4
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Enum, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Enum,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+)
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 
@@ -66,7 +78,9 @@ class InteractionORM(Base):
     __tablename__ = "lead_interactions"
 
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
-    lead_id = Column(PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     type = Column(String(20), nullable=False)
     text = Column(Text, nullable=False)
     date = Column(String(10), nullable=False)
@@ -81,7 +95,9 @@ class TaskORM(Base):
     __tablename__ = "tasks"
 
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
-    lead_id = Column(PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=True)
     task_type = Column(Enum(TaskType), nullable=False, index=True)
@@ -142,7 +158,9 @@ class McpApiKeyORM(Base):
     __tablename__ = "mcp_api_keys"
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    user_id = Column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     name = Column(String(100), nullable=False)
     token_hash = Column(String(64), nullable=False, unique=True, index=True)
     token_prefix = Column(String(24), nullable=False)
@@ -220,4 +238,3 @@ class WidgetORM(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
-

@@ -1,6 +1,6 @@
 """Individual MCP API key management endpoints."""
+
 from datetime import datetime, timedelta
-from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -25,20 +25,20 @@ router = APIRouter()
 
 class CreateKeyRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    expires_in_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    expires_in_days: int | None = Field(default=None, ge=0, le=3650)
     rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
-    scopes: Optional[list[str]] = None
+    scopes: list[str] | None = None
 
 
 class RotateKeyRequest(BaseModel):
-    expires_in_days: Optional[int] = Field(default=None, ge=0, le=3650)
+    expires_in_days: int | None = Field(default=None, ge=0, le=3650)
 
 
 class VerifyKeyRequest(BaseModel):
     token: str
 
 
-def serialize_key(key: McpApiKeyORM, now: Optional[datetime] = None) -> dict:
+def serialize_key(key: McpApiKeyORM, now: datetime | None = None) -> dict:
     now = now or datetime.utcnow()
     return {
         "id": str(key.id),
@@ -111,9 +111,9 @@ async def create_key(
         scopes=scopes_as_text(scopes),
         rate_limit_per_minute=payload.rate_limit_per_minute,
         created_at=now,
-        expires_at=(now + timedelta(days=payload.expires_in_days))
-        if payload.expires_in_days
-        else None,
+        expires_at=(
+            (now + timedelta(days=payload.expires_in_days)) if payload.expires_in_days else None
+        ),
     )
     db.add(key)
     await db.commit()

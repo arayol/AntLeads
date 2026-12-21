@@ -1,17 +1,18 @@
 """Minimal AntLeads REST client used by the MCP server."""
+
 import json
 import os
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 
 class AntLeadsError(RuntimeError):
     """Raised when the AntLeads API returns an error."""
 
-    def __init__(self, message: str, status_code: Optional[int] = None):
+    def __init__(self, message: str, status_code: int | None = None):
         super().__init__(message)
         self.status_code = status_code
 
@@ -19,17 +20,33 @@ class AntLeadsError(RuntimeError):
 class AntLeadsClient:
     """Small synchronous REST client for the lead API."""
 
-    def __init__(self, base_url: Optional[str] = None, api_key: Optional[str] = None):
-        self.base_url = (base_url or os.environ.get("ANTLEADS_API_URL") or "http://127.0.0.1:8000").rstrip("/")
+    def __init__(self, base_url: str | None = None, api_key: str | None = None):
+        self.base_url = (
+            base_url or os.environ.get("ANTLEADS_API_URL") or "http://127.0.0.1:8000"
+        ).rstrip("/")
         if api_key is not None:
             self.api_key = api_key
         elif os.environ.get("ANTLEADS_API_KEY_FILE"):
             path = Path(os.environ["ANTLEADS_API_KEY_FILE"])
-            self.api_key = path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+            if not path.is_file():
+                raise RuntimeError(f"ANTLEADS_API_KEY_FILE file is missing or unreadable: {path}")
+            value = path.read_text(encoding="utf-8").strip()
+            if not value:
+                raise RuntimeError(f"ANTLEADS_API_KEY_FILE file is empty: {path}")
+            self.api_key = value
+        elif os.environ.get("ANTLEADS_API_KEY"):
+            app_env = os.environ.get("APP_ENV", "").strip().lower()
+            if app_env in {"production", "prod"}:
+                raise RuntimeError(
+                    "ANTLEADS_API_KEY must be provided through ANTLEADS_API_KEY_FILE in production"
+                )
+            self.api_key = os.environ["ANTLEADS_API_KEY"]
         else:
-            self.api_key = os.environ.get("ANTLEADS_API_KEY", "")
+            self.api_key = ""
 
-    def _request(self, method: str, path: str, payload: Optional[dict] = None, params: Optional[dict] = None) -> Any:
+    def _request(
+        self, method: str, path: str, payload: dict | None = None, params: dict | None = None
+    ) -> Any:
         url = f"{self.base_url}/api/v1{path}"
         if params:
             filtered = {key: value for key, value in params.items() if value is not None}
@@ -60,23 +77,33 @@ class AntLeadsClient:
                 detail = parsed.get("detail", detail)
             except json.JSONDecodeError:
                 pass
-            raise AntLeadsError(f"AntLeads API error ({exc.code}): {detail}", status_code=exc.code) from exc
+            raise AntLeadsError(
+                f"AntLeads API error ({exc.code}): {detail}", status_code=exc.code
+            ) from exc
         except urllib.error.URLError as exc:
-            raise AntLeadsError(f"Could not reach AntLeads API at {self.base_url}: {exc.reason}") from exc
+            raise AntLeadsError(
+                f"Could not reach AntLeads API at {self.base_url}: {exc.reason}"
+            ) from exc
 
     def list_leads(
         self,
-        search: Optional[str] = None,
-        stage: Optional[str] = None,
-        source: Optional[str] = None,
-        owner: Optional[str] = None,
+        search: str | None = None,
+        stage: str | None = None,
+        source: str | None = None,
+        owner: str | None = None,
         limit: int = 50,
     ) -> dict:
         page_size = 500
         response = self._request(
             "GET",
             "/leads/",
-            params={"page": 1, "page_size": page_size, "search": search, "stage": stage, "source": source},
+            params={
+                "page": 1,
+                "page_size": page_size,
+                "search": search,
+                "stage": stage,
+                "source": source,
+            },
         )
         leads = response.get("leads", [])
         if owner:
@@ -134,11 +161,15 @@ class AntLeadsClient:
     def update_lead(self, lead_id: str, updates: dict) -> dict:
         return self._request("PATCH", f"/leads/{urllib.parse.quote(lead_id)}", payload=updates)
 
-    def add_interaction(self, lead_id: str, interaction_type: str, text: str, date: Optional[str] = None) -> dict:
+    def add_interaction(
+        self, lead_id: str, interaction_type: str, text: str, date: str | None = None
+    ) -> dict:
         payload: dict[str, Any] = {"type": interaction_type, "text": text}
         if date:
             payload["date"] = date
-        return self._request("POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload)
+        return self._request(
+            "POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload
+        )
 
     def delete_lead(self, lead_id: str) -> None:
         self._request("DELETE", f"/leads/{urllib.parse.quote(lead_id)}")

@@ -1,11 +1,12 @@
 """Lead export/import parsing, validation and import helpers."""
+
 import csv
 import io
 import json
 import re
 import unicodedata
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from packages.core.models.lead import ContactInfo as CoreContactInfo
 from packages.core.models.lead import Lead as CoreLead
@@ -183,9 +184,9 @@ def parse_csv_bytes(data: bytes) -> dict:
     return {"headers": headers, "rows": rows, "delimiter": delimiter}
 
 
-def suggest_mapping(headers: list[str]) -> tuple[dict[str, Optional[str]], list[str]]:
+def suggest_mapping(headers: list[str]) -> tuple[dict[str, str | None], list[str]]:
     """Suggest field -> header mapping; return mapping and unrecognized headers."""
-    mapping: dict[str, Optional[str]] = {field: None for field in IMPORT_FIELD_KEYS}
+    mapping: dict[str, str | None] = {field: None for field in IMPORT_FIELD_KEYS}
     used_headers: set[str] = set()
     unrecognized: list[str] = []
     for header in headers:
@@ -200,7 +201,7 @@ def suggest_mapping(headers: list[str]) -> tuple[dict[str, Optional[str]], list[
     return mapping, unrecognized
 
 
-def apply_mapping(rows: list[dict], mapping: dict[str, Optional[str]]) -> list[dict]:
+def apply_mapping(rows: list[dict], mapping: dict[str, str | None]) -> list[dict]:
     """Map raw rows by header mapping into canonical field dictionaries."""
     mapped_rows = []
     for row in rows:
@@ -212,13 +213,15 @@ def apply_mapping(rows: list[dict], mapping: dict[str, Optional[str]]) -> list[d
     return mapped_rows
 
 
-def parse_json_bytes(data: bytes) -> tuple[list[dict], Optional[dict]]:
+def parse_json_bytes(data: bytes) -> tuple[list[dict], dict | None]:
     """Parse a JSON export/import file into canonical rows."""
     try:
         text = data.decode("utf-8-sig")
         payload = json.loads(text)
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ValueError("O arquivo JSON é inválido. Verifique a sintaxe e tente novamente.") from exc
+        raise ValueError(
+            "O arquivo JSON é inválido. Verifique a sintaxe e tente novamente."
+        ) from exc
 
     metadata = None
     if isinstance(payload, dict):
@@ -283,13 +286,11 @@ def parse_interactions(raw: Any) -> tuple[list[dict], list[str]]:
         except ValueError:
             interaction_date = datetime.utcnow().date().isoformat()
             warnings.append(f"Interação {index}: data inválida, usando a data atual.")
-        interactions.append(
-            {"type": interaction_type, "date": interaction_date, "text": text}
-        )
+        interactions.append({"type": interaction_type, "date": interaction_date, "text": text})
     return interactions, warnings
 
 
-def parse_date_value(raw: Any) -> Optional[str]:
+def parse_date_value(raw: Any) -> str | None:
     """Parse YYYY-MM-DD or DD/MM/YYYY into an ISO date string."""
     if raw is None:
         return None
@@ -304,7 +305,7 @@ def parse_date_value(raw: Any) -> Optional[str]:
     raise ValueError("invalid date")
 
 
-def parse_datetime_value(raw: Any) -> Optional[str]:
+def parse_datetime_value(raw: Any) -> str | None:
     """Parse a creation date or ISO datetime into an ISO datetime string."""
     if raw is None:
         return None
@@ -320,7 +321,7 @@ def parse_datetime_value(raw: Any) -> Optional[str]:
         raise ValueError("invalid datetime") from exc
 
 
-def parse_decimal_value(raw: Any) -> Optional[float]:
+def parse_decimal_value(raw: Any) -> float | None:
     """Parse numeric values accepting 12500, 12.500,00 and 12500.00."""
     if raw is None:
         return None
@@ -399,7 +400,9 @@ def lead_record_from_orm(lead_orm) -> dict:
         "city": contact.get("city") or "",
         "email": contact.get("email") or "",
         "phone": contact.get("phone") or "",
-        "source": lead_orm.source.value if hasattr(lead_orm.source, "value") else str(lead_orm.source),
+        "source": (
+            lead_orm.source.value if hasattr(lead_orm.source, "value") else str(lead_orm.source)
+        ),
         "stage": lead_orm.stage.value if hasattr(lead_orm.stage, "value") else str(lead_orm.stage),
         "score": lead_orm.score,
         "value": lead_orm.estimated_value or 0.0,
@@ -414,10 +417,10 @@ def lead_record_from_orm(lead_orm) -> dict:
 
 def validate_rows(
     rows: list[dict],
-    existing_leads: Optional[list[dict]] = None,
-    responsibles: Optional[list[str]] = None,
+    existing_leads: list[dict] | None = None,
+    responsibles: list[str] | None = None,
     duplicate_mode: str = "ignore",
-    now: Optional[datetime] = None,
+    now: datetime | None = None,
 ) -> dict:
     """Validate and normalize mapped import rows; pure function for testing."""
     if duplicate_mode not in DUPLICATE_MODES:
@@ -429,9 +432,7 @@ def validate_rows(
 
     existing_by_key: dict[str, dict] = {}
     for lead in existing_leads:
-        key = duplicate_key(
-            lead.get("name", ""), lead.get("email", ""), lead.get("company", "")
-        )
+        key = duplicate_key(lead.get("name", ""), lead.get("email", ""), lead.get("company", ""))
         existing_by_key.setdefault(key, lead)
 
     validated_rows = []
@@ -466,9 +467,13 @@ def validate_rows(
         raw_stage = clean_text(row.get("stage"))
         stage = _STAGE_INPUT.get(normalize_key(raw_stage)) if raw_stage else None
         if not raw_stage:
-            errors.append("Etapa obrigatória: use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido.")
+            errors.append(
+                "Etapa obrigatória: use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido."
+            )
         elif not stage:
-            errors.append(f"Etapa inválida: '{raw_stage}'. Use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido.")
+            errors.append(
+                f"Etapa inválida: '{raw_stage}'. Use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido."
+            )
         elif normalize_key(raw_stage) == "arquivado":
             warnings.append("A etapa Arquivado foi unificada com Perdido.")
 
@@ -478,7 +483,9 @@ def validate_rows(
             source = "referral"
             warnings.append("Origem vazia: usando Indicação por padrão.")
         elif not source:
-            errors.append(f"Origem inválida: '{raw_source}'. Use Formulário web, Indicação, Evento, Google Ads, LinkedIn ou Landing page.")
+            errors.append(
+                f"Origem inválida: '{raw_source}'. Use Formulário web, Indicação, Evento, Google Ads, LinkedIn ou Landing page."
+            )
 
         raw_score = row.get("score")
         score_provided = not is_empty_value(raw_score)
@@ -506,7 +513,9 @@ def validate_rows(
                 if value < 0:
                     errors.append("Valor inválido: não use valores negativos.")
             except ValueError:
-                errors.append("Valor inválido: use um número maior ou igual a zero (ex.: 12500, 12.500,00 ou 12500.00).")
+                errors.append(
+                    "Valor inválido: use um número maior ou igual a zero (ex.: 12500, 12.500,00 ou 12500.00)."
+                )
                 value = 0.0
 
         raw_next_action = row.get("next_action_date")
@@ -646,7 +655,9 @@ def validate_rows(
     return {"rows": validated_rows, "summary": summary}
 
 
-def build_error_report_csv(validated_rows: list[dict], original_headers: Optional[list[str]] = None) -> str:
+def build_error_report_csv(
+    validated_rows: list[dict], original_headers: list[str] | None = None
+) -> str:
     """Build a CSV report with failed rows and their reasons."""
     error_rows = [row for row in validated_rows if row["status"] == "error"]
     if original_headers:
@@ -660,7 +671,11 @@ def build_error_report_csv(validated_rows: list[dict], original_headers: Optiona
         reason = " | ".join(row["errors"])
         if original_headers:
             raw = row.get("raw") or {}
-            writer.writerow([row.get("row_number")] + [raw.get(header, "") for header in original_headers] + [reason])
+            writer.writerow(
+                [row.get("row_number")]
+                + [raw.get(header, "") for header in original_headers]
+                + [reason]
+            )
         else:
             values = row.get("values") or {}
             writer.writerow(
@@ -674,6 +689,7 @@ def build_error_report_csv(validated_rows: list[dict], original_headers: Optiona
                 ]
             )
     return "\ufeff" + output.getvalue()
+
 
 def compute_updated_record(existing_record: dict, row: dict) -> dict:
     """Compute the merged lead record for a duplicate row."""
@@ -718,7 +734,9 @@ def compute_updated_record(existing_record: dict, row: dict) -> dict:
     return result
 
 
-async def apply_import_rows(db, validated_rows: list[dict], existing_by_id: dict, now: datetime) -> dict:
+async def apply_import_rows(
+    db, validated_rows: list[dict], existing_by_id: dict, now: datetime
+) -> dict:
     """Persist validated import rows in the current transaction (flush only)."""
     from apps.api.models import InteractionORM, LeadORM
     from packages.core.models.lead import LeadSource, LeadStage

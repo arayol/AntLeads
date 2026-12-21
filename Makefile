@@ -3,7 +3,7 @@
 # Install dependencies
 bootstrap:
 	@echo "Installing dependencies..."
-	uv sync
+	uv sync --extra dev
 
 # Run API server
 api:
