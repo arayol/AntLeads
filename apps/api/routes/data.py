@@ -13,6 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
 from apps.api.models import DataTransferLogORM, LeadORM, UserORM
+from apps.api.rate_limit import (
+    DATA_TRANSFER_BUCKET,
+    DATA_TRANSFER_RATE_LIMIT,
+    DATA_TRANSFER_WINDOW_SECONDS,
+    rate_limit,
+)
 from apps.api.routes.admin import require_admin
 from apps.api.services.lead_transfer import (
     ALLOWED_STAGE_LABELS,
@@ -162,7 +168,18 @@ async def download_template(
     )
 
 
-@router.post("/export/preview")
+@router.post(
+    "/export/preview",
+    dependencies=[
+        Depends(
+            rate_limit(
+                DATA_TRANSFER_BUCKET,
+                DATA_TRANSFER_RATE_LIMIT,
+                DATA_TRANSFER_WINDOW_SECONDS,
+            )
+        )
+    ],
+)
 async def export_preview(
     payload: ExportPreviewRequest,
     db: AsyncSession = Depends(get_db),
@@ -203,7 +220,18 @@ def serialize_export_value(field: str, record: dict):
     return record.get(field) or ""
 
 
-@router.post("/export")
+@router.post(
+    "/export",
+    dependencies=[
+        Depends(
+            rate_limit(
+                DATA_TRANSFER_BUCKET,
+                DATA_TRANSFER_RATE_LIMIT,
+                DATA_TRANSFER_WINDOW_SECONDS,
+            )
+        )
+    ],
+)
 async def export_leads(
     payload: ExportRequest,
     db: AsyncSession = Depends(get_db),
@@ -425,7 +453,18 @@ def preview_row_display(row: dict) -> dict:
     }
 
 
-@router.post("/import/preview")
+@router.post(
+    "/import/preview",
+    dependencies=[
+        Depends(
+            rate_limit(
+                DATA_TRANSFER_BUCKET,
+                DATA_TRANSFER_RATE_LIMIT,
+                DATA_TRANSFER_WINDOW_SECONDS,
+            )
+        )
+    ],
+)
 async def import_preview(
     file: UploadFile = File(...),
     mapping: str | None = Form(None),
@@ -434,7 +473,7 @@ async def import_preview(
     _admin: UserORM = Depends(require_admin),
 ):
     """Parse, map and validate an import file for the preview step."""
-    data = await file.read()
+    data = await file.read(MAX_IMPORT_BYTES + 1)
     prepared = await prepare_validation(db, file.filename, data, mapping, duplicate_mode)
     validation = prepared["validation"]
     preview_rows = [preview_row_display(row) for row in validation["rows"][:20]]
@@ -451,7 +490,18 @@ async def import_preview(
     }
 
 
-@router.post("/import/commit")
+@router.post(
+    "/import/commit",
+    dependencies=[
+        Depends(
+            rate_limit(
+                DATA_TRANSFER_BUCKET,
+                DATA_TRANSFER_RATE_LIMIT,
+                DATA_TRANSFER_WINDOW_SECONDS,
+            )
+        )
+    ],
+)
 async def import_commit(
     file: UploadFile = File(...),
     mapping: str | None = Form(None),
@@ -460,7 +510,7 @@ async def import_commit(
     admin: UserORM = Depends(require_admin),
 ):
     """Validate and persist an import atomically after final confirmation."""
-    data = await file.read()
+    data = await file.read(MAX_IMPORT_BYTES + 1)
     prepared = await prepare_validation(db, file.filename, data, mapping, duplicate_mode)
     validation = prepared["validation"]
     rows = validation["rows"]

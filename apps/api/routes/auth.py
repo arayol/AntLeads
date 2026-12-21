@@ -1,12 +1,22 @@
 """Authentication API endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
 from apps.api.models import UserORM
+from apps.api.rate_limit import (
+    LOGIN_IP_BUCKET,
+    LOGIN_IP_LIMIT,
+    LOGIN_USER_LIMIT,
+    LOGIN_USERNAME_BUCKET,
+    LOGIN_WINDOW_SECONDS,
+    enforce_rate_limit,
+    get_client_ip,
+    reset_rate_limit,
+)
 from apps.api.security import hash_password, verify_password
 
 router = APIRouter()
@@ -17,8 +27,8 @@ MIN_PASSWORD_LENGTH = 8
 class LoginRequest(BaseModel):
     """Login request payload."""
 
-    username: str
-    password: str
+    username: str = Field(max_length=150)
+    password: str = Field(max_length=1024)
 
 
 class ChangePasswordRequest(BaseModel):
@@ -46,12 +56,26 @@ async def login(
 ):
     """Authenticate a user and start a session."""
     username = payload.username.strip().lower()
+    enforce_rate_limit(
+        LOGIN_IP_BUCKET,
+        get_client_ip(request),
+        LOGIN_IP_LIMIT,
+        LOGIN_WINDOW_SECONDS,
+    )
+    enforce_rate_limit(
+        LOGIN_USERNAME_BUCKET,
+        username,
+        LOGIN_USER_LIMIT,
+        LOGIN_WINDOW_SECONDS,
+    )
+
     result = await db.execute(select(UserORM).where(func.lower(UserORM.username) == username))
     user = result.scalar_one_or_none()
 
     if not user or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid username or password")
 
+    reset_rate_limit(LOGIN_USERNAME_BUCKET, username)
     request.session["user_id"] = str(user.id)
     return {"user": user_to_dict(user)}
 

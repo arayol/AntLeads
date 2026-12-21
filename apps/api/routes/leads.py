@@ -9,6 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
 from apps.api.models import InteractionORM, LeadORM, UserORM
+from apps.api.rate_limit import (
+    LEADS_BUCKET,
+    LEADS_IMPORT_BUCKET,
+    LEADS_IMPORT_RATE_LIMIT,
+    LEADS_RATE_LIMIT,
+    LEADS_WINDOW_SECONDS,
+    rate_limit,
+)
 from apps.api.services.task_automation import TaskAutomationService
 from packages.core.models.lead import ContactInfo, Lead, LeadInteraction, LeadStage
 from packages.core.schemas.lead import (
@@ -23,7 +31,11 @@ from packages.core.schemas.lead import (
 )
 from packages.ml.lead_scoring import auto_tag_lead, score_lead, suggest_lead_priority
 
-router = APIRouter()
+router = APIRouter(
+    dependencies=[
+        Depends(rate_limit(LEADS_BUCKET, LEADS_RATE_LIMIT, LEADS_WINDOW_SECONDS)),
+    ]
+)
 
 
 def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
@@ -321,7 +333,13 @@ async def delete_lead(
     await db.commit()
 
 
-@router.post("/import", response_model=LeadImportResponse)
+@router.post(
+    "/import",
+    response_model=LeadImportResponse,
+    dependencies=[
+        Depends(rate_limit(LEADS_IMPORT_BUCKET, LEADS_IMPORT_RATE_LIMIT, LEADS_WINDOW_SECONDS)),
+    ],
+)
 async def import_leads(
     request: LeadImportRequest,
     db: AsyncSession = Depends(get_db),
