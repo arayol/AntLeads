@@ -47,8 +47,13 @@
    curl -fsS https://lead.uplay.com.br/health
    ```
 6. Rotate/invalidate old credentials: revoke old MCP keys in **Configuration → MCP**, generate new
-   keys for Claude/Gemini, update client headers, verify old tokens return 401; force admin password
-   change (see below) and change `rayol` password from the temporary one.
+   keys for Claude/Gemini with minimum scope and expiry, update client headers, verify old tokens
+   return 401; force admin password change (see below) and change `rayol` password from the
+   temporary one. The 2026-12-21 cutover revoked all pre-migration active MCP keys, so generate new
+   keys after logging in with the forced password change.
+
+> Note: `/run` is tmpfs. After a VPS reboot the secret directory is gone and `docker compose up`
+> will fail closed until `scripts/deploy.sh` is run again from the operator workstation.
 
 ## Rotate `SESSION_SECRET_KEY` with dual-key (no logout)
 
