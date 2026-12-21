@@ -1,7 +1,6 @@
 """AntLeads MCP server (stdio and Streamable HTTP)."""
 import asyncio
 import os
-import secrets
 from typing import Any, Optional
 
 import uvicorn
@@ -19,7 +18,7 @@ mcp = MCPServer(
         "AntLeads lead management CRM. Use list_leads/get_lead to read leads, create_lead/update_lead "
         "to change them, add_lead_interaction to append interactions, delete_lead to remove a lead, "
         "list_team_users to see responsibles and list_lead_options to see valid stage, source and "
-        "interaction values. The former 'lost' stage is merged into 'archived'."
+        "interaction values. The former 'archived' stage is merged into 'lost'."
     ),
     version="0.1.0",
 )
@@ -66,7 +65,7 @@ def create_lead(
     notes: Optional[str] = None,
     ctx: Context = None,
 ) -> dict[str, Any]:
-    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, archived. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
+    """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. owner defaults to the authenticated API key user when omitted."""
     return service.create_lead(
         _client(),
         name=name,
@@ -107,7 +106,7 @@ def update_lead(
     tags: Optional[list[str]] = None,
     notes: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, archived. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. Contact fields are merged with the existing contact_info."""
+    """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. Contact fields are merged with the existing contact_info."""
     return service.update_lead(
         _client(),
         lead_id=lead_id,
@@ -190,25 +189,19 @@ def detect_client_tag(ctx: Context) -> Optional[str]:
 
 
 class BearerAuthMiddleware:
-    """Require a static or individual Bearer token on every HTTP request."""
+    """Require an individual API key Bearer token on every HTTP request."""
 
     def __init__(
         self,
         app,
-        token: str = "",
-        client: Optional[AntLeadsClient] = None,
+        client: AntLeadsClient,
     ):
         self.app = app
-        self.token = token
         self.client = client
 
     async def _is_valid(self, provided: str) -> tuple[bool, int, str, Optional[str], Optional[str]]:
         if not provided:
             return False, 401, "Missing Authorization Bearer token.", None, None
-        if self.token and secrets.compare_digest(provided, self.token):
-            return True, 200, "", (os.environ.get("MCP_DEFAULT_OWNER") or None), None
-        if self.client is None:
-            return False, 401, "Invalid Authorization Bearer token.", None, None
         try:
             info = await asyncio.to_thread(self.client.verify_mcp_key, provided)
             return True, 200, "", (info.get("username") or None), (info.get("name") or None)
@@ -252,10 +245,10 @@ class BearerAuthMiddleware:
         await self.app(scope, receive, send)
 
 
-def create_http_app(token: str, client: Optional[AntLeadsClient] = None):
-    """Build the Streamable HTTP ASGI app protected by static or individual Bearer tokens."""
+def create_http_app(client: AntLeadsClient):
+    """Build the Streamable HTTP ASGI app protected by individual Bearer API keys."""
     inner_app = mcp.streamable_http_app(streamable_http_path="/mcp", host="0.0.0.0")
-    return BearerAuthMiddleware(inner_app, token, client)
+    return BearerAuthMiddleware(inner_app, client)
 
 
 def main() -> None:
@@ -265,8 +258,7 @@ def main() -> None:
         return
     host = os.environ.get("MCP_HOST", "0.0.0.0")
     port = int(os.environ.get("MCP_PORT", "8001"))
-    token = os.environ.get("MCP_ACCESS_TOKEN", "")
-    app = create_http_app(token, AntLeadsClient())
+    app = create_http_app(AntLeadsClient())
     uvicorn.run(app, host=host, port=port, log_level="info")
 
 

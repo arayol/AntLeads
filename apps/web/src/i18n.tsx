@@ -236,7 +236,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Use numbers only, for example 12,500.00.':
       'Use somente números, por exemplo 12.500,00.',
     'e.g. Enterprise, Referral': 'ex.: Enterprise, Indicação',
-    archived: 'Arquivado',
+    lost: 'Perdido',
     linkedin: 'LinkedIn',
     whatsapp: 'WhatsApp',
     note: 'Nota',
@@ -245,7 +245,6 @@ const translations: Record<Language, Record<string, string>> = {
     contacted: 'Contatado',
     qualified: 'Qualificado',
     proposal: 'Proposta',
-    negotiation: 'Negociação',
     won: 'Ganho',
     web_form: 'Formulário Web',
     landing_page: 'Landing Page',
@@ -543,7 +542,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Use numbers only, for example 12,500.00.':
       'Usa solo números, por ejemplo 12.500,00.',
     'e.g. Enterprise, Referral': 'ej.: Enterprise, Referido',
-    archived: 'Archivado',
+    lost: 'Perdido',
     linkedin: 'LinkedIn',
     whatsapp: 'WhatsApp',
     note: 'Nota',
@@ -552,7 +551,6 @@ const translations: Record<Language, Record<string, string>> = {
     contacted: 'Contactado',
     qualified: 'Calificado',
     proposal: 'Propuesta',
-    negotiation: 'Negociación',
     won: 'Ganado',
     web_form: 'Formulario Web',
     landing_page: 'Landing Page',

@@ -4,7 +4,7 @@ from typing import Optional
 from apps.mcp.client import AntLeadsClient
 from apps.mcp.context import get_acting_tag, get_acting_user
 
-STAGES = ["new", "contacted", "qualified", "proposal", "won", "archived"]
+STAGES = ["new", "contacted", "qualified", "proposal", "won", "lost"]
 SOURCES = [
     "web_form",
     "referral",
@@ -68,7 +68,7 @@ def create_lead(
     notes: Optional[str] = None,
     agent_tag: Optional[str] = None,
 ) -> dict:
-    """Create a lead. stage must be one of new/contacted/qualified/proposal/won/archived."""
+    """Create a lead. stage must be one of new/contacted/qualified/proposal/won/lost."""
     if not name or not name.strip():
         raise ValueError("name is required")
     if owner is None:
@@ -228,7 +228,7 @@ def list_lead_options() -> dict:
         "sources": SOURCES,
         "interaction_types": INTERACTION_TYPES,
         "notes": {
-            "stages": "archived replaces the former lost stage",
+            "stages": "lost includes archived, non-responsive leads and lost deals",
             "score": "integer from 0 to 100",
             "next_action_date": "YYYY-MM-DD or empty string to clear",
             "owner": "team user or responsible name already used in AntLeads",

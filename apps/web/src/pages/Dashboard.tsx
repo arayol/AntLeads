@@ -212,9 +212,8 @@ function getStageColor(stage: string): string {
     contacted: 'bg-cyan-500',
     qualified: 'bg-purple-500',
     proposal: 'bg-yellow-500',
-    negotiation: 'bg-orange-500',
     won: 'bg-green-500',
-    archived: 'bg-gray-500',
+    lost: 'bg-red-500',
   }
   return colors[stage] || 'bg-gray-500'
 }

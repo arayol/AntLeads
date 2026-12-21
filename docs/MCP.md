@@ -13,10 +13,9 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
   `/api/v1/funnel*` and `/api/v1/automation*`; admin/data/auth routes still
   require a logged-in user session.
 - **Client authentication**: every HTTP request to `/mcp` requires
-  `Authorization: Bearer <token>`. Tokens can be individual API keys generated
+  `Authorization: Bearer <token>`. Tokens are individual API keys generated
   in **Configuration → MCP** (`adk_...`, hashed in the database, with optional
-  expiry, per-minute rate limit, rotate and revoke). A static fallback token from
-  `MCP_ACCESS_TOKEN` is still accepted when configured.
+  expiry, per-minute rate limit, rotate and revoke).
 - **Deployment**: a second container `antleads-mcp` using the same image, routed
   by Traefik on `https://<domain>/mcp`.
 
@@ -34,8 +33,8 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 | `get_lead_stats` | Aggregate stats by stage/source/priority, average score and pipeline value. |
 | `list_lead_options` | Valid stages, sources, interaction types and field hints. |
 
-Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `archived`
-(`lost` merged into `archived`). Valid interaction types: `call`, `email`,
+Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `lost`
+(`archived` merged into `lost`). Valid interaction types: `call`, `email`,
 `whatsapp`, `linkedin`, `meeting`, `note`. `create_lead` defaults `owner` to
 the authenticated API key user, adds an automatic client tag (`Claude`, `Gemini`
 or `ChatGPT`, detected from the MCP `clientInfo`, falling back to the API key
@@ -58,11 +57,9 @@ MCP service (`antleads-mcp`):
 | --- | --- | --- |
 | `ANTLEADS_API_URL` | `http://127.0.0.1:8000` | Internal AntLeads API URL (`http://antleads:8000` in compose). |
 | `ANTLEADS_API_KEY` | empty | Must match backend `MCP_API_KEY`. |
-| `MCP_ACCESS_TOKEN` | empty | Optional static fallback Bearer token for `/mcp`. Individual keys from the MCP tab work even when empty. |
 | `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `stdio`. |
 | `MCP_HOST` | `0.0.0.0` | Listen host for HTTP transport. |
 | `MCP_PORT` | `8001` | Listen port for HTTP transport. |
-| `MCP_DEFAULT_OWNER` | empty | Responsible username used for leads created with the static `MCP_ACCESS_TOKEN` fallback; individual keys use the key owner. |
 
 ## Individual API keys (Configuration → MCP)
 
@@ -82,7 +79,7 @@ Any authenticated user can open **Configuration → MCP** to manage their own ke
 
 ## Client configuration
 
-Replace `TOKEN` with an individual `adk_...` token generated in Configuration → MCP (or the static `MCP_ACCESS_TOKEN` fallback).
+Replace `TOKEN` with an individual `adk_...` token generated in Configuration → MCP.
 
 ### Claude Code
 
@@ -192,7 +189,7 @@ curl -i -X POST https://lead.uplay.com.br/mcp \
   --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"curl","version":"1"}}}'
 ```
 
-Rotate `MCP_API_KEY` and `MCP_ACCESS_TOKEN` if they leak; update both containers
+Rotate `MCP_API_KEY` and revoke/rotate the affected individual keys if they leak; update both containers
 and client configs afterwards. Keep the tokens out of Git.
 
 ## Teste rápido no Claude

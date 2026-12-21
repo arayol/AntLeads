@@ -20,9 +20,9 @@ ALLOWED_STAGE_LABELS = [
     ("qualified", "Qualificado"),
     ("proposal", "Proposta"),
     ("won", "Ganho"),
-    ("archived", "Arquivado"),
+    ("lost", "Perdido"),
 ]
-EXTRA_STAGE_ALIASES = {"perdido": "archived"}
+EXTRA_STAGE_ALIASES = {"arquivado": "lost"}
 
 SOURCE_LABELS = {
     "web_form": "Formulário web",
@@ -466,11 +466,11 @@ def validate_rows(
         raw_stage = clean_text(row.get("stage"))
         stage = _STAGE_INPUT.get(normalize_key(raw_stage)) if raw_stage else None
         if not raw_stage:
-            errors.append("Etapa obrigatória: use Novo, Contatado, Qualificado, Proposta, Ganho, Perdido ou Arquivado.")
+            errors.append("Etapa obrigatória: use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido.")
         elif not stage:
-            errors.append(f"Etapa inválida: '{raw_stage}'. Use Novo, Contatado, Qualificado, Proposta, Ganho, Perdido ou Arquivado.")
-        elif normalize_key(raw_stage) == "perdido":
-            warnings.append("A etapa Perdido foi unificada com Arquivado.")
+            errors.append(f"Etapa inválida: '{raw_stage}'. Use Novo, Contatado, Qualificado, Proposta, Ganho ou Perdido.")
+        elif normalize_key(raw_stage) == "arquivado":
+            warnings.append("A etapa Arquivado foi unificada com Perdido.")
 
         raw_source = clean_text(row.get("source"))
         source = _SOURCE_INPUT.get(normalize_key(raw_source)) if raw_source else None

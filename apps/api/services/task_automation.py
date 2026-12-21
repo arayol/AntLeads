@@ -138,20 +138,6 @@ class TaskAutomationService:
             )
             tasks.append(follow_up)
 
-        elif new_stage == LeadStage.NEGOTIATION:
-            # Negotiation - schedule meeting
-            task = await self._create_task(
-                lead_id=lead_id,
-                lead_name=lead.name,
-                title=f"Negotiation meeting with {lead.name}",
-                description="Discuss terms and finalize details",
-                task_type=TaskType.MEETING,
-                priority=TaskPriority.URGENT,
-                days_from_now=2,
-                assigned_to=lead.assigned_to,
-            )
-            tasks.append(task)
-
         return tasks
 
     async def _create_task(

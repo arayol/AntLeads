@@ -66,7 +66,7 @@ def test_create_lead_builds_payload_and_validates():
     with pytest.raises(ValueError):
         service.create_lead(client, name="")
     with pytest.raises(ValueError):
-        service.create_lead(client, name="X", stage="lost")
+        service.create_lead(client, name="X", stage="archived")
     with pytest.raises(ValueError):
         service.create_lead(client, name="X", score=101)
 
@@ -97,9 +97,10 @@ def test_list_leads_validates_choices_and_list_options():
     client = FakeClient()
     assert service.list_leads(client)["total"] == 0
     with pytest.raises(ValueError):
-        service.list_leads(client, stage="lost")
+        service.list_leads(client, stage="archived")
     options = service.list_lead_options()
-    assert "archived" in options["stages"]
+    assert "lost" in options["stages"]
+    assert "archived" not in options["stages"]
     assert "linkedin" in options["sources"]
 
 def test_delete_lead_and_team_users_and_acting_user_owner():

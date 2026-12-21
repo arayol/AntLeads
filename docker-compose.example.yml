@@ -48,11 +48,9 @@ services:
     environment:
       - ANTLEADS_API_URL=http://antleads:8000
       - ANTLEADS_API_KEY=change-me-mcp-api-key
-      - MCP_ACCESS_TOKEN=change-me-mcp-access-token
       - MCP_TRANSPORT=streamable-http
       - MCP_HOST=0.0.0.0
       - MCP_PORT=8001
-      - MCP_DEFAULT_OWNER=admin
     networks:
       - proxy
     labels:

@@ -29,9 +29,8 @@ export enum LeadStage {
   CONTACTED = 'contacted',
   QUALIFIED = 'qualified',
   PROPOSAL = 'proposal',
-  NEGOTIATION = 'negotiation',
   WON = 'won',
-  ARCHIVED = 'archived',
+  LOST = 'lost',
 }
 
 export enum LeadPriority {

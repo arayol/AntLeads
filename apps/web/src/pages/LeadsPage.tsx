@@ -178,12 +178,9 @@ export default function LeadsPage() {
 
   const ownerNames = useMemo(() => {
     const set = new Set<string>(teamUsers)
-    leads.forEach((lead) => {
-      if (lead.owner) set.add(lead.owner)
-    })
     if (currentUser?.username) set.add(currentUser.username)
     return Array.from(set)
-  }, [leads, teamUsers, currentUser])
+  }, [teamUsers, currentUser])
 
   const filteredLeads = useMemo(() => {
     const query = search.trim().toLowerCase()
@@ -724,7 +721,7 @@ function LeadDrawer({
   const interactionInputRef = useRef<HTMLInputElement>(null)
   const [nextAction, setNextAction] = useState(lead.next_action_date ?? '')
   const [owner, setOwner] = useState(lead.owner || defaultOwner || responsibles[0] || '')
-  const ownerOptions = Array.from(new Set([defaultOwner, lead.owner, ...responsibles].filter(Boolean) as string[]))
+  const ownerOptions = Array.from(new Set([defaultOwner, ...responsibles].filter(Boolean) as string[]))
   const [value, setValue] = useState(
     lead.estimated_value ? String(lead.estimated_value) : ''
   )

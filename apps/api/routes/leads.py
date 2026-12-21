@@ -64,6 +64,28 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
     )
 
 
+async def resolve_valid_owner(db: AsyncSession, owner: Optional[str]) -> Optional[str]:
+    """Validate that an owner is an active registered user."""
+    if owner is None:
+        return None
+    cleaned = owner.strip()
+    if not cleaned:
+        return None
+    result = await db.execute(
+        select(UserORM).where(
+            func.lower(UserORM.username) == cleaned.lower(),
+            UserORM.is_active == True,  # noqa: E712
+        )
+    )
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Responsável não encontrado na equipe: '{owner}'.",
+        )
+    return user.username
+
+
 @router.post("/", response_model=LeadResponse, status_code=201)
 async def create_lead(
     request: LeadCreateRequest,
@@ -92,7 +114,7 @@ async def create_lead(
     suggested_tags = auto_tag_lead(temp_lead)
     suggested_priority = suggest_lead_priority(temp_lead)
 
-    owner = request.owner
+    owner = await resolve_valid_owner(db, request.owner)
     if not owner:
         session_user_id = http_request.session.get("user_id")
         if session_user_id:
@@ -211,6 +233,8 @@ async def update_lead(
 
     # Update fields
     update_data = request.model_dump(exclude_unset=True)
+    if "owner" in update_data:
+        update_data["owner"] = await resolve_valid_owner(db, update_data["owner"])
     for field, value in update_data.items():
         if field == "contact_info":
             if value is not None:
@@ -223,7 +247,7 @@ async def update_lead(
         lead_orm.contacted_at = datetime.utcnow()
 
     # Track closed_at
-    if request.stage and request.stage in [LeadStage.WON, LeadStage.ARCHIVED] and not lead_orm.closed_at:
+    if request.stage and request.stage in [LeadStage.WON, LeadStage.LOST] and not lead_orm.closed_at:
         lead_orm.closed_at = datetime.utcnow()
 
     lead_orm.updated_at = datetime.utcnow()

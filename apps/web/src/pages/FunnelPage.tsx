@@ -27,9 +27,8 @@ export default function FunnelPage() {
     contacted: '#06b6d4',
     qualified: '#8b5cf6',
     proposal: '#eab308',
-    negotiation: '#f97316',
     won: '#10b981',
-    archived: '#5c6678',
+    lost: '#ef4444',
   }
 
   const axisColor = isDark ? '#9ca3af' : '#6b7280'

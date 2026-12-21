@@ -7,7 +7,7 @@ export const LEAD_STAGES = [
   { value: 'qualified', colorVar: '--lf-stage-qualified' },
   { value: 'proposal', colorVar: '--lf-stage-proposal' },
   { value: 'won', colorVar: '--lf-stage-won' },
-  { value: 'archived', colorVar: '--lf-stage-archived' },
+  { value: 'lost', colorVar: '--lf-stage-lost' },
 ] as const
 
 export const INITIAL_STAGES = LEAD_STAGES.slice(0, 4)
@@ -20,8 +20,6 @@ export const LEAD_SOURCES = [
   'linkedin',
   'landing_page',
 ] as const
-
-export const LEAD_RESPONSIBLES = ['Ana Souza', 'Bruno Lima', 'Carla Menezes']
 
 export const INTERACTION_TYPES = [
   'call',
@@ -63,5 +61,5 @@ export function isValidEmail(value: string): boolean {
 }
 
 export function isOpenLead(stage: string): boolean {
-  return stage !== 'won' && stage !== 'archived'
+  return stage !== 'won' && stage !== 'lost'
 }

@@ -44,9 +44,8 @@ class LeadStage(str, Enum):
     CONTACTED = "contacted"
     QUALIFIED = "qualified"
     PROPOSAL = "proposal"
-    NEGOTIATION = "negotiation"
     WON = "won"
-    ARCHIVED = "archived"
+    LOST = "lost"
 
 
 class LeadPriority(str, Enum):
