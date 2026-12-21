@@ -66,7 +66,11 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
                 summary=interaction.summary,
                 created_at=interaction.created_at,
             )
-            for interaction in (lead_orm.interactions or [])
+            for interaction in sorted(
+                lead_orm.interactions or [],
+                key=lambda item: (item.date or "", str(item.created_at or "")),
+                reverse=True,
+            )
         ],
         utm_source=lead_orm.utm_source,
         utm_medium=lead_orm.utm_medium,
