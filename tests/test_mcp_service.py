@@ -150,7 +150,7 @@ def test_mcp_create_update_get_and_touch_fields():
         client,
         name="Ana",
         source="linkedin",
-        linkedin="https://www.linkedin.com/in/ana",
+        linkedin="linkedin.com/in/ana",
         site="https://acme.shop",
         next_message="Enviar proposta",
         touches=[
@@ -164,6 +164,7 @@ def test_mcp_create_update_get_and_touch_fields():
     )
     assert client.created["contact_info"]["linkedin"] == "https://www.linkedin.com/in/ana"
     assert client.created["contact_info"]["site"] == "https://acme.shop"
+    assert client.created["contact_info"]["linkedin"].startswith("https://www.linkedin.com/")
     assert client.created["next_message"] == "Enviar proposta"
     assert client.created["touches"][0] == {
         "type": "linkedin_inmail",
@@ -175,7 +176,7 @@ def test_mcp_create_update_get_and_touch_fields():
     service.update_lead(
         client,
         "lead-1",
-        linkedin="https://www.linkedin.com/in/ana-updated",
+        linkedin="www.linkedin.com/in/ana-updated",
         next_message="Follow up",
         touches=[{"canal": "phone", "resumo": "Ligação", "texto": "Chamada"}],
     )

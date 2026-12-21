@@ -12,6 +12,7 @@ import {
   formatDateBR,
   isOpenLead,
   isValidEmail,
+  normalizeLinkedInUrl,
   parseMoneyBR,
   todayISO,
   type LeadViewMode,
@@ -750,10 +751,6 @@ function LeadDrawer({
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [savingInteraction, setSavingInteraction] = useState(false)
-  const linkedinInvalid =
-    linkedin.trim() !== '' &&
-    !linkedin.trim().startsWith('https://www.linkedin.com/') &&
-    !linkedin.trim().startsWith('https://linkedin.com/')
 
   useFocusTrap(true, drawerRef, closeButtonRef, onClose)
 
@@ -790,7 +787,7 @@ function LeadDrawer({
           phone: phone.trim(),
           sector: sector.trim(),
           city: city.trim(),
-          linkedin: linkedin.trim(),
+          linkedin: normalizeLinkedInUrl(linkedin),
           site: site.trim(),
         },
         next_message: nextMessage.trim() ? nextMessage : null,
@@ -990,30 +987,24 @@ function LeadDrawer({
               <div className="lf-link-row">
                 <input
                   id="d-linkedin"
-                  type="url"
-                  placeholder="https://www.linkedin.com/in/..."
+                  type="text"
+                  inputMode="url"
+                  placeholder="linkedin.com/in/..."
                   value={linkedin}
-                  aria-invalid={linkedinInvalid ? true : undefined}
-                  aria-describedby={linkedinInvalid ? 'd-e-linkedin' : undefined}
                   onChange={(event) => setLinkedin(event.target.value)}
+                  onBlur={() => {
+                    if (linkedin.trim()) setLinkedin(normalizeLinkedInUrl(linkedin))
+                  }}
                 />
                 <button
                   type="button"
                   className="lf-btn"
                   disabled={!linkedin.trim()}
-                  onClick={() => {
-                    if (linkedinInvalid) return
-                    openExternal(linkedin.trim())
-                  }}
+                  onClick={() => openExternal(normalizeLinkedInUrl(linkedin))}
                 >
                   {t('Open on LinkedIn')}
                 </button>
               </div>
-              {linkedinInvalid && (
-                <div className="lf-err" id="d-e-linkedin">
-                  {t('LinkedIn URL must start with https://www.linkedin.com/ or https://linkedin.com/')}
-                </div>
-              )}
             </div>
             <div>
               <label htmlFor="d-site">{t('Site')}</label>
@@ -1147,25 +1138,32 @@ function LeadDrawer({
           )}
           {interactions.length ? (
             <div className="lf-timeline">
-              {interactions.map((interaction, index) => (
-                <article
-                  className="lf-evt"
-                  key={interaction.id ?? `${interaction.date}-${index}`}
-                >
-                  <small>
-                    {formatDateBR(interaction.date)} · {t(interaction.type)}
-                  </small>
-                  {interaction.summary && (
-                    <p className="lf-touch-summary">{interaction.summary}</p>
-                  )}
-                  {interaction.text && (
-                    <details className="lf-touch-details">
-                      <summary>{t('View text')}</summary>
-                      <div className="lf-touch-text">{interaction.text}</div>
-                    </details>
-                  )}
-                </article>
-              ))}
+              {interactions.map((interaction, index) => {
+                const touchSummary =
+                  (interaction.summary || '').trim() ||
+                  (interaction.text || '').trim().split(/\r?\n/)[0]
+                return (
+                  <article
+                    className="lf-evt"
+                    key={interaction.id ?? `${interaction.date}-${index}`}
+                  >
+                    <small>
+                      {formatDateBR(interaction.date)} · {t(interaction.type)}
+                    </small>
+                    {touchSummary && (
+                      <p className="lf-touch-summary" title={touchSummary}>
+                        {touchSummary}
+                      </p>
+                    )}
+                    {interaction.text && (
+                      <details className="lf-touch-details">
+                        <summary>{t('View text')}</summary>
+                        <div className="lf-touch-text">{interaction.text}</div>
+                      </details>
+                    )}
+                  </article>
+                )
+              })}
             </div>
           ) : (
             <div className="lf-sub">{t('No touches recorded.')}</div>

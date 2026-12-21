@@ -56,6 +56,21 @@ export function formatDateBR(iso?: string | null): string {
   return iso ? iso.split('-').reverse().join('/') : ''
 }
 
+export function normalizeLinkedInUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    const url = new URL(candidate)
+    const host = url.hostname.toLowerCase().replace(/^www\./, '')
+    url.protocol = 'https:'
+    if (host === 'linkedin.com') url.hostname = 'www.linkedin.com'
+    return url.toString()
+  } catch {
+    return candidate
+  }
+}
+
 export function parseMoneyBR(value: string | number | null | undefined): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0
   const raw = String(value ?? '').trim()

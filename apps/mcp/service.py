@@ -2,6 +2,7 @@
 
 from apps.mcp.client import AntLeadsClient
 from apps.mcp.context import get_acting_tag, get_acting_user
+from packages.core.models.lead import normalize_linkedin_url
 
 STAGES = ["new", "contacted", "qualified", "proposal", "won", "lost"]
 SOURCES = [
@@ -130,7 +131,7 @@ def create_lead(
             "title": title,
             "sector": sector,
             "city": city,
-            "linkedin": linkedin,
+            "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
         }.items()
         if value is not None
@@ -225,7 +226,7 @@ def update_lead(
             "title": title,
             "sector": sector,
             "city": city,
-            "linkedin": linkedin,
+            "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
         }.items()
         if value is not None

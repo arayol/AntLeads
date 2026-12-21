@@ -560,7 +560,9 @@
 .lf-touch-summary {
   margin: 4px 0 0;
   font-weight: 600;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .lf-touch-details {

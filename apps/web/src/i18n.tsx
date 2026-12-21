@@ -245,8 +245,6 @@ const translations: Record<Language, Record<string, string>> = {
     Site: 'Site',
     'Open on LinkedIn': 'Abrir no LinkedIn',
     'Open site': 'Abrir site',
-    'LinkedIn URL must start with https://www.linkedin.com/ or https://linkedin.com/':
-      'A URL do LinkedIn deve começar com https://www.linkedin.com/ ou https://linkedin.com/',
     'Next message': 'Próxima mensagem',
     'Next message (max 2000 characters)': 'Próxima mensagem (máximo 2.000 caracteres)',
     'Touch history ({{count}})': 'Histórico de toques ({{count}})',
@@ -572,8 +570,6 @@ const translations: Record<Language, Record<string, string>> = {
     Site: 'Sitio web',
     'Open on LinkedIn': 'Abrir en LinkedIn',
     'Open site': 'Abrir sitio web',
-    'LinkedIn URL must start with https://www.linkedin.com/ or https://linkedin.com/':
-      'La URL de LinkedIn debe empezar con https://www.linkedin.com/ o https://linkedin.com/',
     'Next message': 'Próximo mensaje',
     'Next message (max 2000 characters)': 'Próximo mensaje (máximo 2000 caracteres)',
     'Touch history ({{count}})': 'Historial de toques ({{count}})',

@@ -29,11 +29,25 @@ def _request():
     )
 
 
+def test_normalize_linkedin_url_variants():
+    assert (
+        normalize_linkedin_url("linkedin.com/in/cesar-dib-50bab532")
+        == "https://www.linkedin.com/in/cesar-dib-50bab532"
+    )
+    assert normalize_linkedin_url("www.linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert normalize_linkedin_url("https://linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert normalize_linkedin_url("http://linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert normalize_linkedin_url("https://www.linkedin.com/in/ana") == "https://www.linkedin.com/in/ana"
+    assert normalize_linkedin_url("  linkedin.com/in/ana  ") == "https://www.linkedin.com/in/ana"
+    assert normalize_linkedin_url(None) is None
+    assert ContactInfo(linkedin="linkedin.com/in/ana").linkedin == "https://www.linkedin.com/in/ana"
+
+
 def test_schema_accepts_new_fields_and_aliases_and_limits_next_message():
     payload = LeadCreateRequest(
         name="Ana",
         source="linkedin",
-        contact_info={"linkedin": "https://www.linkedin.com/in/ana", "site": "https://acme.shop"},
+        contact_info={"linkedin": "linkedin.com/in/ana", "site": "https://acme.shop"},
         proximaMensagem="Follow up tomorrow",
         toques=[
             {

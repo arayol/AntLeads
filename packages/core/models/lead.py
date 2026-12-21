@@ -1,10 +1,38 @@
 """Lead-related business models."""
 
+import re
 from datetime import datetime
 from enum import Enum
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_LINKEDIN_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
+
+
+def normalize_linkedin_url(value: str | None) -> str | None:
+    """Accept linkedin.com/... or https://... and normalize to https://www.linkedin.com/..."""
+    if value is None:
+        return None
+    raw = value.strip()
+    if not raw:
+        return ""
+    candidate = raw if _LINKEDIN_SCHEME.match(raw) else f"https://{raw}"
+    try:
+        parsed = urlsplit(candidate)
+        hostname = (parsed.hostname or "").lower()
+        if hostname in {"linkedin.com", "www.linkedin.com"}:
+            port = f":{parsed.port}" if parsed.port else ""
+            return urlunsplit(
+                ("https", f"www.linkedin.com{port}", parsed.path, parsed.query, parsed.fragment)
+            )
+        scheme = "https" if parsed.scheme.lower() == "http" else (parsed.scheme.lower() or "https")
+        if parsed.netloc:
+            return urlunsplit((scheme, parsed.netloc, parsed.path, parsed.query, parsed.fragment))
+        return candidate
+    except ValueError:
+        return candidate
 
 
 class ContactInfo(BaseModel):
@@ -21,6 +49,13 @@ class ContactInfo(BaseModel):
     city: str | None = None
     sector: str | None = None
     country: str | None = None
+
+    @field_validator("linkedin", mode="before")
+    @classmethod
+    def normalize_linkedin(cls, value):
+        if isinstance(value, str):
+            return normalize_linkedin_url(value)
+        return value
 
 
 class LeadSource(str, Enum):
