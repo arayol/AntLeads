@@ -243,6 +243,33 @@ export const funnelApi = {
   },
 }
 
+interface TaskPageResponse {
+  tasks: Task[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+export async function fetchAllTasksPages(): Promise<Task[]> {
+  const tasks: Task[] = []
+  let page = 1
+  let totalPages = 1
+
+  while (page <= totalPages) {
+    const { data } = await api.get<TaskPageResponse>('/tasks/', {
+      params: { page, page_size: 100 },
+    })
+    tasks.push(...(data.tasks ?? []))
+    totalPages = Number(data.total_pages) || 1
+    if (!data.tasks?.length) break
+    page += 1
+    if (page > 200 && page <= totalPages) break
+  }
+
+  return tasks
+}
+
 export const tasksApi = {
   getAll: async (params?: {
     page?: number
