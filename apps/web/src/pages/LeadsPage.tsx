@@ -59,7 +59,6 @@ export default function LeadsPage() {
   const [scope, setScope] = useViewScope()
   const [view, setView] = useViewLayout()
   const [search, setSearch] = useState('')
-  const [ownerFilter, setOwnerFilter] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
   const [activeCompanyKey, setActiveCompanyKey] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -83,14 +82,11 @@ export default function LeadsPage() {
 
   useEffect(() => {
     try {
-      window.sessionStorage.setItem(
-        'antleads:leadsFilters',
-        JSON.stringify({ search, owner: ownerFilter })
-      )
+      window.sessionStorage.setItem('antleads:leadsFilters', JSON.stringify({ search }))
     } catch {
       // ignore storage errors
     }
-  }, [search, ownerFilter])
+  }, [search])
 
   const { data: currentUser } = useQuery<User>({
     queryKey: ['auth'],
@@ -231,8 +227,6 @@ export default function LeadsPage() {
   const filteredLeads = useMemo(() => {
     const query = search.trim().toLowerCase()
     return leads.filter((lead) => {
-      const matchesOwner = ownerFilter === 'all' || lead.owner === ownerFilter
-      if (!matchesOwner) return false
       if (!query) return true
       return [
         lead.name,
@@ -241,7 +235,7 @@ export default function LeadsPage() {
         lead.contact_info?.linkedin,
       ].some((value) => (value ?? '').toLowerCase().includes(query))
     })
-  }, [leads, search, ownerFilter])
+  }, [leads, search])
 
   const companyViewsAll = useMemo(() => buildCompanyView(leads), [leads])
   const companyViewsFiltered = useMemo(
@@ -327,7 +321,7 @@ export default function LeadsPage() {
   const companyLateCount = companyViewsAll.filter(
     (company) => company.nextActionDate && company.nextActionDate < today
   ).length
-  const hasFilters = Boolean(search.trim()) || ownerFilter !== 'all'
+  const hasFilters = Boolean(search.trim())
   const activeLead = openId ? leads.find((lead) => lead.id === openId) ?? null : null
 
   const handleSort = (key: SortKey) => {
@@ -356,7 +350,6 @@ export default function LeadsPage() {
             </div>
           </div>
           <div className="lf-tools">
-            <ViewScopeToggle scope={scope} onChange={setScope} />
             <input
               type="search"
               className="lf-search"
@@ -365,19 +358,7 @@ export default function LeadsPage() {
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
-            <select
-              className="lf-select"
-              aria-label={t('Filter by owner')}
-              value={ownerFilter}
-              onChange={(event) => setOwnerFilter(event.target.value)}
-            >
-              <option value="all">{t('All owners')}</option>
-              {ownerNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            <ViewScopeToggle scope={scope} onChange={setScope} />
             <ViewLayoutToggle layout={view} onChange={setView} />
             <button
               type="button"
