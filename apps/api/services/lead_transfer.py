@@ -9,8 +9,9 @@ from datetime import datetime
 from typing import Any
 
 from packages.core.models.lead import ContactInfo as CoreContactInfo
-from packages.core.models.lead import Lead as CoreLead
+from packages.core.models.lead import DecisionRole, Lead as CoreLead
 from packages.core.models.lead import LeadSource as CoreLeadSource
+from packages.core.models.lead import normalize_linkedin_url
 from packages.ml.lead_scoring import priority_for_score, score_lead
 
 MAX_IMPORT_ROWS = 5000
@@ -57,6 +58,13 @@ EXPORT_FIELDS = [
     ("city", "Cidade"),
     ("email", "E-mail"),
     ("phone", "Telefone"),
+    ("linkedin", "LinkedIn"),
+    ("site", "Site"),
+    ("aniversario", "Aniversário"),
+    ("next_message", "Próxima mensagem"),
+    ("next_touch_date", "Próximo toque"),
+    ("decision_role", "Papel na decisão"),
+    ("conexao_sem_mensagem", "Conexão sem mensagem"),
     ("source", "Origem"),
     ("stage", "Etapa"),
     ("score", "Pontuação"),
@@ -85,6 +93,17 @@ FIELD_ALIASES = {
     "score": ["pontuacao", "score"],
     "value": ["valor", "value", "valorestimado"],
     "next_action_date": ["proximaacao", "nextaction", "proxima"],
+    "linkedin": ["linkedin", "linkedinurl", "linkedinprofile"],
+    "site": ["site", "website", "siteempresa", "websiteempresa"],
+    "aniversario": ["aniversario", "birthday", "nascimento"],
+    "next_message": ["proximamensagem", "nextmessage", "next_message", "proximamensagem"],
+    "next_touch_date": ["proximotoque", "nexttouch", "nexttouchdate", "next_touch_date"],
+    "decision_role": ["decisionrole", "papel", "papel na decisao", "papelnadecisao", "funcao"],
+    "conexao_sem_mensagem": [
+        "conexaosemmensagem",
+        "conexao_sem_mensagem",
+        "conexaosms",
+    ],
     "owner": ["responsavel", "owner", "resp"],
     "tags": ["tags", "etiquetas"],
     "notes": ["notas", "notes", "observacoes"],
@@ -100,6 +119,13 @@ IMPORT_FIELD_KEYS = [
     "company",
     "sector",
     "city",
+    "linkedin",
+    "site",
+    "aniversario",
+    "next_message",
+    "next_touch_date",
+    "decision_role",
+    "conexao_sem_mensagem",
     "source",
     "stage",
     "score",
@@ -143,6 +169,19 @@ _STAGE_INPUT.update({normalize_key(alias): target for alias, target in EXTRA_STA
 
 _INTERACTION_INPUT = {normalize_key(label): key for key, label in INTERACTION_LABELS.items()}
 _INTERACTION_INPUT.update({normalize_key(key): key for key in INTERACTION_LABELS})
+_DECISION_ROLE_INPUT = {
+    normalize_key(key): key for key in ("decision_maker", "influencer", "user", "other")
+}
+_DECISION_ROLE_INPUT.update(
+    {
+        "decisionmaker": "decision_maker",
+        "decisor": "decision_maker",
+        "tomadadedecisao": "decision_maker",
+        "influenciador": "influencer",
+        "usuario": "user",
+        "outro": "other",
+    }
+)
 
 
 def detect_delimiter(sample: str) -> str:
@@ -398,6 +437,10 @@ def lead_record_from_orm(lead_orm) -> dict:
         "company": contact.get("company") or "",
         "sector": contact.get("sector") or "",
         "city": contact.get("city") or "",
+        "linkedin": contact.get("linkedin") or "",
+        "site": contact.get("site") or "",
+        "aniversario": contact.get("aniversario") or "",
+        "conexao_sem_mensagem": contact.get("conexao_sem_mensagem") or "",
         "email": contact.get("email") or "",
         "phone": contact.get("phone") or "",
         "source": (
@@ -407,6 +450,11 @@ def lead_record_from_orm(lead_orm) -> dict:
         "score": lead_orm.score,
         "value": lead_orm.estimated_value or 0.0,
         "next_action_date": lead_orm.next_action_date,
+        "next_message": lead_orm.next_message or "",
+        "next_touch_date": (
+            getattr(getattr(lead_orm, "__dict__", {}).get("company"), "next_touch_date", None) or ""
+        ),
+        "decision_role": lead_orm.decision_role or DecisionRole.OTHER.value,
         "owner": lead_orm.owner or "",
         "tags": list(lead_orm.tags or []),
         "notes": lead_orm.notes or "",
@@ -542,6 +590,38 @@ def validate_rows(
         if phone and not is_valid_phone(phone):
             warnings.append("Telefone inválido: informe DDD e número com 10 ou 11 dígitos.")
 
+        raw_linkedin = clean_text(row.get("linkedin"))
+        linkedin = normalize_linkedin_url(raw_linkedin) if raw_linkedin else ""
+        site = clean_text(row.get("site"))
+        aniversario = clean_text(row.get("aniversario"))
+        raw_next_message = clean_text(row.get("next_message"))
+        next_message = raw_next_message or None
+        if next_message is not None and len(next_message) > 2000:
+            errors.append("Próxima mensagem inválida: máximo 2000 caracteres.")
+            next_message = None
+        raw_next_touch = row.get("next_touch_date")
+        next_touch_date = None
+        if not is_empty_value(raw_next_touch):
+            try:
+                next_touch_date = parse_date_value(raw_next_touch)
+            except ValueError:
+                errors.append("Data de próximo toque inválida: use AAAA-MM-DD ou DD/MM/AAAA.")
+        if next_touch_date and not clean_text(row.get("company")):
+            warnings.append(
+                "Próximo toque é campo da empresa e não será armazenado em lead sem empresa."
+            )
+        raw_decision_role = clean_text(row.get("decision_role"))
+        decision_role = DecisionRole.OTHER.value
+        if raw_decision_role:
+            parsed_role = _DECISION_ROLE_INPUT.get(normalize_key(raw_decision_role))
+            if parsed_role:
+                decision_role = parsed_role
+            else:
+                errors.append(
+                    f"Papel na decisão inválido: '{raw_decision_role}'. Use decision_maker, influencer, user ou other."
+                )
+        conexao_sem_mensagem = clean_text(row.get("conexao_sem_mensagem"))
+
         raw_owner = clean_text(row.get("owner"))
         owner = ""
         if raw_owner:
@@ -578,6 +658,13 @@ def validate_rows(
             "company": clean_text(row.get("company")),
             "sector": clean_text(row.get("sector")),
             "city": clean_text(row.get("city")),
+            "linkedin": linkedin,
+            "site": site,
+            "aniversario": aniversario,
+            "next_message": next_message,
+            "next_touch_date": next_touch_date,
+            "decision_role": decision_role,
+            "conexao_sem_mensagem": conexao_sem_mensagem,
             "email": email,
             "phone": phone,
             "source": source or "referral",
@@ -599,6 +686,13 @@ def validate_rows(
                 "company",
                 "sector",
                 "city",
+                "linkedin",
+                "site",
+                "aniversario",
+                "next_message",
+                "next_touch_date",
+                "decision_role",
+                "conexao_sem_mensagem",
                 "email",
                 "phone",
                 "source",
@@ -703,6 +797,13 @@ def compute_updated_record(existing_record: dict, row: dict) -> dict:
         "company",
         "sector",
         "city",
+        "linkedin",
+        "site",
+        "aniversario",
+        "next_message",
+        "next_touch_date",
+        "decision_role",
+        "conexao_sem_mensagem",
         "email",
         "phone",
         "source",
@@ -765,6 +866,8 @@ async def apply_import_rows(
             lead.estimated_value = merged["value"]
             lead.next_action_date = merged["next_action_date"]
             lead.owner = merged["owner"]
+            lead.decision_role = merged.get("decision_role") or DecisionRole.OTHER.value
+            lead.next_message = merged.get("next_message") or None
             lead.tags = list(merged["tags"] or [])
             lead.notes = merged["notes"]
             contact = dict(lead.contact_info or {})
@@ -774,6 +877,10 @@ async def apply_import_rows(
                     "company": merged["company"],
                     "sector": merged["sector"],
                     "city": merged["city"],
+                    "linkedin": merged.get("linkedin") or None,
+                    "site": merged.get("site") or None,
+                    "aniversario": merged.get("aniversario") or None,
+                    "conexao_sem_mensagem": merged.get("conexao_sem_mensagem") or None,
                     "email": merged["email"],
                     "phone": merged["phone"],
                 }
@@ -791,6 +898,9 @@ async def apply_import_rows(
                 "owner": merged["owner"],
                 "estimated_value": merged["value"],
                 "next_action_date": merged["next_action_date"],
+                "site": merged.get("site") or None,
+                "next_message": merged.get("next_message") or None,
+                "next_touch_date": merged.get("next_touch_date") or None,
             }
             if (
                 normalize_company_name(old_company_name)
@@ -848,11 +958,16 @@ async def apply_import_rows(
                 stage=LeadStage(values["stage"]),
                 score=values["score"],
                 priority=priority_for_score(values["score"]),
+                decision_role=values.get("decision_role") or DecisionRole.OTHER.value,
                 contact_info={
                     "title": values["title"],
                     "company": values["company"],
                     "sector": values["sector"],
                     "city": values["city"],
+                    "linkedin": values.get("linkedin") or None,
+                    "site": values.get("site") or None,
+                    "aniversario": values.get("aniversario") or None,
+                    "conexao_sem_mensagem": values.get("conexao_sem_mensagem") or None,
                     "email": values["email"],
                     "phone": values["phone"],
                 },
@@ -860,6 +975,7 @@ async def apply_import_rows(
                 estimated_value=values["value"],
                 notes=values["notes"],
                 owner=values["owner"],
+                next_message=values.get("next_message") or None,
                 next_action_date=values["next_action_date"],
                 created_at=created_at,
                 updated_at=now,
@@ -877,6 +993,9 @@ async def apply_import_rows(
                     "next_action_date": values["next_action_date"],
                     "sector": values["sector"],
                     "city": values["city"],
+                    "site": values.get("site") or None,
+                    "next_message": values.get("next_message") or None,
+                    "next_touch_date": values.get("next_touch_date") or None,
                 },
                 validate_owner=False,
             )

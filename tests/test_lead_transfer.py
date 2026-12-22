@@ -244,3 +244,110 @@ def test_missing_score_uses_scoring_algorithm():
     )
     values = result["rows"][0]["values"]
     assert values["score"] == 75
+
+
+def test_new_import_columns_are_recognized_validated_and_mapped():
+    content = (
+        "\ufeffNome;Empresa;Etapa;LinkedIn;Site;Aniversário;Próxima mensagem;Próximo toque;"
+        "Papel na decisão;Conexão sem mensagem;Responsável\n"
+        "Ana Souza;Acme;Novo;linkedin.com/in/ana;https://acme.example;16 de outubro;"
+        "Enviar proposta;2026-12-31;decision_maker;sim;Rayol\n"
+    ).encode("utf-8")
+    parsed = parse_csv_bytes(content)
+    mapping, unrecognized = suggest_mapping(parsed["headers"])
+    assert unrecognized == []
+    for field in (
+        "linkedin",
+        "site",
+        "aniversario",
+        "next_message",
+        "next_touch_date",
+        "decision_role",
+        "conexao_sem_mensagem",
+    ):
+        assert mapping[field] is not None
+    mapped = apply_mapping(parsed["rows"], mapping)
+    result = validate_rows(mapped, existing_leads=[], responsibles=["Rayol"])
+    assert result["summary"]["create"] == 1
+    values = result["rows"][0]["values"]
+    assert values["linkedin"] == "https://www.linkedin.com/in/ana"
+    assert values["site"] == "https://acme.example"
+    assert values["aniversario"] == "16 de outubro"
+    assert values["next_message"] == "Enviar proposta"
+    assert values["next_touch_date"] == "2026-12-31"
+    assert values["decision_role"] == "decision_maker"
+    assert values["conexao_sem_mensagem"] == "sim"
+
+    bad = validate_rows(
+        [
+            make_row(
+                next_message="x" * 2001,
+                next_touch_date="31/02/2026",
+                decision_role="chefe",
+                company="",
+                email="bad@example.com",
+            )
+        ],
+        existing_leads=[],
+        responsibles=["Rayol"],
+    )
+    assert bad["summary"]["error"] == 1
+    errors = " | ".join(bad["rows"][0]["errors"])
+    assert "Próxima mensagem inválida" in errors
+    assert "Data de próximo toque inválida" in errors
+    assert "Papel na decisão inválido" in errors
+
+    no_company = validate_rows(
+        [make_row(company="", next_touch_date="2026-12-31", email="solo@example.com")],
+        existing_leads=[],
+        responsibles=["Rayol"],
+    )
+    assert no_company["summary"]["create"] == 1
+    assert any(
+        "Próximo toque é campo da empresa" in warning
+        for warning in no_company["rows"][0]["warnings"]
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_persists_new_contact_company_fields_and_decision_role():
+    from apps.api.models import CompanyORM
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    rows = validate_rows(
+        [
+            make_row(
+                name="Ana Nova",
+                email="ana.nova@example.com",
+                company="Acme",
+                linkedin="linkedin.com/in/ana-nova",
+                site="https://acme.example",
+                aniversario="16 de outubro",
+                next_message="Enviar proposta",
+                next_touch_date="2026-12-31",
+                decision_role="influencer",
+                conexao_sem_mensagem="não",
+                interactions=[],
+            )
+        ],
+        existing_leads=[],
+        responsibles=["Rayol"],
+    )["rows"]
+    async with session_factory() as session:
+        await apply_import_rows(session, rows, {}, datetime.utcnow())
+        await session.commit()
+        lead = (await session.execute(select(LeadORM))).scalar_one()
+        company = (await session.execute(select(CompanyORM))).scalar_one()
+        assert lead.contact_info["linkedin"] == "https://www.linkedin.com/in/ana-nova"
+        assert lead.contact_info["site"] == "https://acme.example"
+        assert lead.contact_info["aniversario"] == "16 de outubro"
+        assert lead.contact_info["conexao_sem_mensagem"] == "não"
+        assert lead.decision_role == "influencer"
+        assert lead.next_message == "Enviar proposta"
+        assert company.site == "https://acme.example"
+        assert company.next_message == "Enviar proposta"
+        assert company.next_touch_date == "2026-12-31"
+    await engine.dispose()

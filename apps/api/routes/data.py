@@ -11,6 +11,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from apps.api.database import get_db
 from apps.api.models import CompanyORM, DataTransferLogORM, LeadORM, UserORM
@@ -101,7 +102,9 @@ def filter_records(records: list[dict], filters: ExportFilters | None) -> list[d
 
 
 async def load_existing_leads(db: AsyncSession) -> tuple[list[LeadORM], list[dict]]:
-    result = await db.execute(select(LeadORM).order_by(LeadORM.created_at.desc()))
+    result = await db.execute(
+        select(LeadORM).options(selectinload(LeadORM.company)).order_by(LeadORM.created_at.desc())
+    )
     leads = list(result.scalars().all())
     return leads, [lead_record_from_orm(lead) for lead in leads]
 

@@ -46,6 +46,7 @@ class ContactInfo(BaseModel):
     site: str | None = None
     linkedin: str | None = None
     aniversario: str | None = None
+    conexao_sem_mensagem: str | None = None
     address: str | None = None
     city: str | None = None
     sector: str | None = None
