@@ -72,6 +72,9 @@ else
   ssh "$REMOTE_HOST" "docker run --rm --user 0:0 --entrypoint sh -v /run:/run '$HELPER_IMAGE' -c 'rm -f \"$SECRETS_DIR_REMOTE/session_secret_key_previous\"'"
 fi
 
+# Keep the production compose file restricted even when it still contains legacy plaintext secrets.
+ssh "$REMOTE_HOST" "chmod 600 '$REMOTE_DIR/docker-compose.yml'"
+
 # Validate compose and recreate containers so processes read the newly mounted files
 # (the API caches settings in memory with lru_cache).
 ssh "$REMOTE_HOST" "cd '$REMOTE_DIR' && docker compose config --quiet && docker compose up -d --build --force-recreate"

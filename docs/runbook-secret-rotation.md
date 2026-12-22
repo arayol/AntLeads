@@ -30,14 +30,26 @@
    Do **not** set `SESSION_SECRET_KEY_PREVIOUS` on the first cutover from the compromised key.
 3. Update VPS compose to use file-based env (`_FILE`) and Compose secrets/bind mounts (see
    `docker-compose.example.yml`) and `APP_ENV=production`; remove all secret values from
-   `environment:`. Back up the old compose with `chmod 600` only during the window and delete the
-   plaintext-secret backup after validation.
-4. Deploy with `SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt" ENV_NAME=prod scripts/deploy.sh`
+   `environment:`. Immediately restrict the current production compose with
+   `chmod 600 /srv/docker/antleads-test/docker-compose.yml` (owner `deploy`/root), even before any
+   backup. If an old compose still contains plaintext secrets, its backup must be encrypted with
+   SOPS/age or held only as a restricted encrypted artifact; never leave a plaintext `.bak` or
+   alternate compose in `/srv/docker/antleads-test`. Temporary plaintext for editing may exist only
+   in root-only tmpfs (`0700`), removed/shredded immediately. Confirm before opening traffic that no
+   plaintext `.bak`/`.env` copy remains in the directory.
+4. Before building a release image, confirm `.dockerignore` excludes `secrets/`, `.sops.yaml`,
+   `*.agekey`, `keys.txt`, `*.db`, `*.sqlite*`, `*.bak`, `*.dump`, `*.tar`, `*.tar.gz`,
+   `phase3-report*.json`, `migration-report*.json`, reports/backups and `.env*`. `Dockerfile` uses
+   `COPY . .`, so build from the fixed release commit, record the commit SHA and image digest, and
+   validate the exported image (`docker save ... | tar -tf -`, secret scan and
+   `docker image inspect`) for no secrets/config files or secret env values in layers/config.
+5. Deploy with `SOPS_AGE_KEY_FILE="$HOME/.config/sops/age/keys.txt" ENV_NAME=prod scripts/deploy.sh`
    (run from this repo on the operator workstation). The script decrypts locally, injects root-owned
-   `0400` files into `/run/antleads/secrets` on the VPS via a one-shot Docker helper (no sudo needed),
-   removes any stale previous-key file, validates compose, rebuilds/recreates with `--force-recreate`,
-   and fails if secret names appear in `docker inspect`/`printenv`.
-5. Verify without printing secret values:
+   `0400` files into `/run/antleads/secrets` on the VPS via a one-shot Docker helper (no
+   interactive sudo needed), removes any stale previous-key file, restricts and validates compose,
+   rebuilds/recreates with `--force-recreate`, and fails if secret names appear in
+   `docker inspect`/`printenv`.
+6. Verify without printing secret values:
    ```bash
    docker inspect antleads-test --format '{{range .Config.Env}}{{println .}}{{end}}' | awk -F= '/^(SESSION_SECRET_KEY|MCP_API_KEY|INITIAL_PASSWORD)=/{found=1} END{exit found}'
    # expected: exit 0 (no plaintext secret env names)
@@ -45,8 +57,10 @@
    docker exec antleads-test stat -c '%a %U:%G %n' /run/secrets/session_secret_key /run/secrets/mcp_api_key
    # expected: 400 root:root /run/secrets/...
    curl -fsS https://lead.uplay.com.br/health
+   curl -sS -o /dev/null -w '%{http_code}\n' https://lead.uplay.com.br/api/v1/companies
+   # expected: 401 without a session/API key
    ```
-6. Rotate/invalidate old credentials: revoke old MCP keys in **Configuration → MCP**, generate new
+7. Rotate/invalidate old credentials: revoke old MCP keys in **Configuration → MCP**, generate new
    keys for Claude/Gemini with minimum scope and expiry, update client headers, verify old tokens
    return 401; force admin password change (see below) and change `rayol` password from the
    temporary one. The 2026-12-21 cutover revoked all pre-migration active MCP keys, so generate new
@@ -97,3 +111,19 @@
   Recovery requires a new keypair/recipient, generating new production secret values, updating
   compose/secrets via `sops`, and redeploying (all sessions/MCP API keys invalidated). Keep the age
   identity backed up out-of-band; it must never live on the VPS or in the same backup as the compose.
+
+## Phase 4 rollout / company migration checklist
+
+- Keep the production database backup, old image and encrypted/restricted compose backup outside
+  Git, with checksums and a tested restore, until the approved retention period ends.
+- Run `migrate-companies --dry-run`/`--apply`, then `migrate-phase3 --dry-run --report-file ...`.
+  The Tirolez divergences (`stage`, `estimated_value`, `next_action_date`) require explicit human
+  confirmation before `migrate-phase3 --apply --confirm-report ...`; a stale report hash must fail.
+- Retain `lead_interactions_backup_p3`, the Phase 3 report, backups and old image artifacts until the
+  approved retention period ends; remove only after explicit approval and a fresh backup.
+- Rollback to the old image must inject legacy env secrets only into restricted tmpfs/process
+  environment, prefer rotated values, never persist plaintext compose/env copies, and rotate any
+  exposed secret afterwards.
+- Counts in `/funnel` and `/leads/stats/overview` are per active contact; company value is counted
+  once per active company. Export CSV/JSON rows remain per contact, while preview/JSON totals are
+  deduplicated per company. Companies with `archived_at` are excluded from active metrics.

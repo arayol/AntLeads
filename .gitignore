@@ -181,9 +181,18 @@ tmp/
 temp/
 *.tmp
 
-# Backup files
+# Backup files, dumps and release/migration artifacts
 *.bak
 *.backup
+*.dump
+*.tar
+*.tar.gz
+*.sqlite*
+phase3-report*.json
+migration-report*.json
+*.report.json
+reports/
+backups/
 
 # Large data files (keep only samples)
 data/raw/*
