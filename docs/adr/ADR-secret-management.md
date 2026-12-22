@@ -8,6 +8,18 @@ Accepted and deployed to the single production VPS on 2026-12-21 (`feat/authenti
 The old compose backup containing plaintext secrets was removed after verification; pre-migration
 MCP keys were revoked and the existing admin must change the password on next login.
 
+### Phase 4 production closure (2026-12-22)
+
+The company-centric Phase 4 roll out completed on 2026-12-22. Production runs the immutable image
+`antleads@sha256:e7ca7a15246280dfb9c6dfe341fb8b80f2d6c5e344664a547a4711111d444841`
+(code commit `20c47ed`), with the production compose pinned to that digest (commit `de535af`) and
+secrets mounted from `/run/antleads/secrets` into `/run/secrets` (`0400 root:root`). Phase 2/3
+migrations produced 5 companies, 9 contacts and 13 touches (Tirolez 5/11, Lindoya Verão 1/1), with
+`lead_interactions_backup_p3` preserved for retention. `SESSION_SECRET_KEY` and internal
+`MCP_API_KEY` were rotated in SOPS (commit `9aecd47`), old sessions and the previous individual MCP
+key were invalidated, and `rayol` has `must_change_password=true`. Rollback artifacts and migration
+report remain restricted until the approved 7-day retention period ends (2026-12-29).
+
 ## Context
 
 The production stack runs on a single VPS (`srv2052080`, user `deploy`, SSH alias `vps-kuma`)

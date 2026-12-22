@@ -131,3 +131,24 @@
 - Counts in `/funnel` and `/leads/stats/overview` are per active contact; company value is counted
   once per active company. Export CSV/JSON rows remain per contact, while preview/JSON totals are
   deduplicated per company. Companies with `archived_at` are excluded from active metrics.
+
+
+## Phase 4 production closure — 2026-12-22
+
+- Status: maintenance window concluded; production healthy on `antleads@sha256:e7ca7a15246280dfb9c6dfe341fb8b80f2d6c5e344664a547a4711111d444841` (`20c47ed`); compose pinned in `de535af`; secret rotation in `9aecd47`.
+- Phase 2/3 chain applied after encrypted compose backup, encrypted/checked `.bak` removal, stopped-container DB backup and restore test; fresh Phase 3 report (`plan_hash` `08d28cc3bc1a44ae3d67747f58ea7f919b6404638b3dbdd249362df2272965ce`) was human-confirmed before apply.
+- Verified counts: 5 companies, 9 contacts, 13 touches; Tirolez 5 contacts/11 touches (`qualified`, `0.0`, `2026-12-23`), Lindoya Verão 1/1; all touches have `company_id`; legacy authors `NULL`; `lead_interactions_backup_p3=13`; integrity/FKs/indexes/constraint OK; Teste Claude preserved.
+- Verified security: both containers on release digest, no plaintext secrets in `inspect`/`printenv`/compose, `/run/secrets` `0400 root:root`, old backend key returns 401, old session cookie returns 401, old individual MCP key revoked, new individual key active with `leads:read,leads:write` and 90-day expiry, `rayol` forced to change password.
+- Backups/report/rollback artifacts retained in restricted storage through **2026-12-29**; do not delete before that date or without fresh explicit confirmation and a new backup.
+
+### Post-go-live checklist (owners/deadlines to confirm)
+
+| Item | Suggested owner | Deadline |
+| --- | --- | --- |
+| Consume temporary `rayol` password, complete forced change, delete local temp file; copy new MCP token to password manager/client and delete local temp file (never paste secrets in chat/ticket) | rayol / operador | 2026-12-23 |
+| Confirm Claude/Gemini client uses new key prefix `adk_3l8PLdJm...`; old key is revoked | rayol / client owner | 2026-12-23 |
+| Monitor health/logs/login/MCP/UI and metrics for 24–72h | operador AntLeads | 2026-12-25 |
+| Retention review: fresh backup, then DROP `lead_interactions_backup_p3` (optional low-traffic VACUUM), remove migration report, pre/post DB backups, encrypted old compose and old image artifacts only after explicit confirmation | operador | after 2026-12-29 |
+| Bulk import readiness: extend template (LinkedIn, aniversário, site, próxima mensagem, próximo toque, decision_role), aggregate/normalize multi-contact companies, test sample with valid owner and JSON history, enforce 10 MB/5,000 rows and import rate limit | produto/importação | before next bulk load |
+| Decide fate of preserved “Teste Claude” record | produto | after observation window |
+| Residual hardening: non-root containers, timezone/DTZ warnings, documented per-contact tasks/import/export limits | engenharia | next planning cycle |
