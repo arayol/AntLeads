@@ -10,6 +10,9 @@ REMOTE_DIR="${REMOTE_DIR:-/srv/docker/antleads-test}"
 SECRETS_DIR_REMOTE="${SECRETS_DIR_REMOTE:-/run/antleads/secrets}"
 ENC_FILE="secrets/${ENV_NAME}.enc.yaml"
 AGE_KEY="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
+# Immutable image ID/digest of the release being deployed. Override only for a new release.
+RELEASE_IMAGE_DIGEST="${RELEASE_IMAGE_DIGEST:-sha256:e7ca7a15246280dfb9c6dfe341fb8b80f2d6c5e344664a547a4711111d444841}"
+COMPOSE_CONTAINERS=("antleads-test" "antleads-mcp-test")
 
 fail() { echo "deploy error: $*" >&2; exit 1; }
 
@@ -75,9 +78,20 @@ fi
 # Keep the production compose file restricted even when it still contains legacy plaintext secrets.
 ssh "$REMOTE_HOST" "chmod 600 '$REMOTE_DIR/docker-compose.yml'"
 
-# Validate compose and recreate containers so processes read the newly mounted files
+# Require the immutable release image locally and never build on the production host.
+ssh "$REMOTE_HOST" "docker image inspect '$RELEASE_IMAGE_DIGEST' >/dev/null 2>&1" \
+  || fail "release image $RELEASE_IMAGE_DIGEST is missing on $REMOTE_HOST"
+
+# Validate compose and recreate containers from the pinned release image
 # (the API caches settings in memory with lru_cache).
-ssh "$REMOTE_HOST" "cd '$REMOTE_DIR' && docker compose config --quiet && docker compose up -d --build --force-recreate"
+ssh "$REMOTE_HOST" "cd '$REMOTE_DIR' && docker compose config --quiet && docker compose up -d --force-recreate --no-build"
+
+# Fail closed if either container is not running the exact release image ID/digest.
+for container in "${COMPOSE_CONTAINERS[@]}"; do
+  actual_image="$(ssh "$REMOTE_HOST" "docker inspect --format '{{.Image}}' '$container'")"
+  [ "$actual_image" = "$RELEASE_IMAGE_DIGEST" ] \
+    || fail "container $container is running image $actual_image, expected $RELEASE_IMAGE_DIGEST"
+done
 
 # Fail if a plaintext secret leaked back into container environment variables.
 ssh "$REMOTE_HOST" "docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' antleads-test | awk -F= '/^(SESSION_SECRET_KEY|MCP_API_KEY|INITIAL_PASSWORD)=/{found=1} END{exit found}'" \

@@ -29,8 +29,12 @@
    `MCP_API_KEY` (>=32 random bytes), optional `SESSION_SECRET_KEY_PREVIOUS` during rotation only.
    Do **not** set `SESSION_SECRET_KEY_PREVIOUS` on the first cutover from the compromised key.
 3. Update VPS compose to use file-based env (`_FILE`) and Compose secrets/bind mounts (see
-   `docker-compose.example.yml`) and `APP_ENV=production`; remove all secret values from
-   `environment:`. Immediately restrict the current production compose with
+   `docker-compose.example.yml`; production release template in
+   `docker-compose.production.yml`, with images pinned to the release digest, no `build:`,
+   and `APP_ENV=production`) and remove all secret values from
+   `environment:`. Deploy uses `docker compose up -d --force-recreate --no-build` and fails
+   unless both containers run the exact release image digest. Immediately restrict the current
+   production compose with
    `chmod 600 /srv/docker/antleads-test/docker-compose.yml` (owner `deploy`/root), even before any
    backup. If an old compose still contains plaintext secrets, its backup must be encrypted with
    SOPS/age or held only as a restricted encrypted artifact; never leave a plaintext `.bak` or
