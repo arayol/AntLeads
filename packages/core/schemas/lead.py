@@ -1,18 +1,35 @@
 """Lead API schemas."""
 
-from datetime import datetime
+from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, computed_field, field_validator
 
 from packages.core.models.lead import (
     ContactInfo,
+    DecisionRole,
     InteractionType,
     LeadInteraction,
     LeadPriority,
     LeadSource,
     LeadStage,
 )
+
+
+def validate_iso_date(value, field_name: str = "date") -> str | None:
+    """Accept empty/None or a strict YYYY-MM-DD calendar date."""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        parsed = date.fromisoformat(text)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} must be YYYY-MM-DD") from exc
+    if parsed.isoformat() != text:
+        raise ValueError(f"{field_name} must be YYYY-MM-DD")
+    return text
 
 
 class TouchInput(BaseModel):
@@ -24,6 +41,12 @@ class TouchInput(BaseModel):
     date: str | None = Field(default=None, validation_alias=AliasChoices("date", "data"))
     summary: str | None = Field(default=None, validation_alias=AliasChoices("summary", "resumo"))
     text: str = Field(default="", max_length=4000, validation_alias=AliasChoices("text", "texto"))
+    author: str | None = Field(default=None, max_length=120)
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def validate_date(cls, value):
+        return validate_iso_date(value, "date")
 
 
 class LeadCreateRequest(BaseModel):
@@ -39,6 +62,7 @@ class LeadCreateRequest(BaseModel):
     estimated_value: float | None = Field(default=None, ge=0)
     notes: str | None = None
     owner: str | None = None
+    decision_role: DecisionRole = DecisionRole.OTHER
     next_action_date: str | None = None
     next_message: str | None = Field(
         default=None,
@@ -55,6 +79,11 @@ class LeadCreateRequest(BaseModel):
     utm_campaign: str | None = None
     referrer_url: str | None = None
 
+    @field_validator("next_action_date", mode="before")
+    @classmethod
+    def validate_next_action_date(cls, value):
+        return validate_iso_date(value, "next_action_date")
+
 
 class LeadUpdateRequest(BaseModel):
     """Request schema for updating a lead."""
@@ -70,6 +99,7 @@ class LeadUpdateRequest(BaseModel):
     estimated_value: float | None = Field(None, ge=0)
     notes: str | None = None
     owner: str | None = None
+    decision_role: DecisionRole | None = None
     next_action_date: str | None = None
     next_message: str | None = Field(
         default=None,
@@ -81,12 +111,18 @@ class LeadUpdateRequest(BaseModel):
     )
     assigned_to: UUID | None = None
 
+    @field_validator("next_action_date", mode="before")
+    @classmethod
+    def validate_update_next_action_date(cls, value):
+        return validate_iso_date(value, "next_action_date")
+
 
 class LeadResponse(BaseModel):
     """Response schema for lead data."""
 
     id: UUID
     company_id: UUID | None = None
+    decision_role: DecisionRole = DecisionRole.OTHER
     name: str
     source: LeadSource
     stage: LeadStage
@@ -126,6 +162,11 @@ class InteractionCreateRequest(BaseModel):
     text: str = Field(default="", max_length=4000, validation_alias=AliasChoices("text", "texto"))
     date: str | None = Field(default=None, validation_alias=AliasChoices("date", "data"))
     summary: str | None = Field(default=None, validation_alias=AliasChoices("summary", "resumo"))
+
+    @field_validator("date", mode="before")
+    @classmethod
+    def validate_date(cls, value):
+        return validate_iso_date(value, "date")
 
 
 class LeadListResponse(BaseModel):

@@ -7,6 +7,7 @@ from datetime import datetime
 
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload
 
 from apps.api.database import Base
 from apps.api.models import CompanyORM, LeadORM
@@ -273,7 +274,9 @@ async def run_company_migration(session: AsyncSession, apply: bool = False) -> d
     }
     leads_by_id = {
         _normalize_id(lead.id): lead
-        for lead in (await session.execute(select(LeadORM))).scalars().all()
+        for lead in (await session.execute(select(LeadORM).options(noload(LeadORM.interactions))))
+        .scalars()
+        .all()
     }
     now = datetime.utcnow()
     created = 0
@@ -303,7 +306,7 @@ async def run_company_migration(session: AsyncSession, apply: bool = False) -> d
 
 
 async def ensure_company_schema(engine) -> None:
-    """Create companies table and nullable leads.company_id without touching data."""
+    """Create companies table and company/contact compatibility columns without data loss."""
     async with engine.begin() as conn:
         lead_columns = {
             row[1] for row in (await conn.execute(text("PRAGMA table_info(leads)"))).fetchall()
@@ -313,7 +316,32 @@ async def ensure_company_schema(engine) -> None:
                 lambda sync_conn: CompanyORM.__table__.create(sync_conn, checkfirst=True)
             )
             await conn.execute(text("ALTER TABLE leads ADD COLUMN company_id CHAR(32)"))
+        if lead_columns and "decision_role" not in lead_columns:
+            await conn.execute(
+                text(
+                    "ALTER TABLE leads ADD COLUMN decision_role VARCHAR(20) "
+                    "NOT NULL DEFAULT 'other'"
+                )
+            )
         await conn.run_sync(Base.metadata.create_all)
+        company_columns = {
+            row[1] for row in (await conn.execute(text("PRAGMA table_info(companies)"))).fetchall()
+        }
+        company_additions = [
+            ("sector", "VARCHAR(120)"),
+            ("city", "VARCHAR(120)"),
+            ("site", "VARCHAR(500)"),
+            ("stage", "VARCHAR(20) NOT NULL DEFAULT 'NEW'"),
+            ("owner", "VARCHAR(120)"),
+            ("estimated_value", "FLOAT"),
+            ("next_action_date", "VARCHAR(10)"),
+            ("next_message", "TEXT"),
+            ("next_touch_date", "VARCHAR(10)"),
+            ("archived_at", "DATETIME"),
+        ]
+        for name, ddl in company_additions:
+            if company_columns and name not in company_columns:
+                await conn.execute(text(f"ALTER TABLE companies ADD COLUMN {name} {ddl}"))
         await conn.execute(
             text("CREATE INDEX IF NOT EXISTS ix_leads_company_id ON leads (company_id)")
         )

@@ -95,6 +95,15 @@ class LeadPriority(str, Enum):
     URGENT = "urgent"
 
 
+class DecisionRole(str, Enum):
+    """Role of a contact in the buying decision."""
+
+    DECISION_MAKER = "decision_maker"
+    INFLUENCER = "influencer"
+    USER = "user"
+    OTHER = "other"
+
+
 class InteractionType(str, Enum):
     """Lead interaction type enumeration."""
 
@@ -116,14 +125,16 @@ class LeadInteraction(BaseModel):
     text: str = ""
     date: str
     summary: str | None = None
+    author: str | None = None
     created_at: datetime | None = None
 
 
 class Lead(BaseModel):
-    """Lead business model."""
+    """Lead business model (contact record linked to a company when available)."""
 
     id: UUID | None = None
     company_id: UUID | None = None
+    decision_role: DecisionRole = DecisionRole.OTHER
     name: str
     source: LeadSource
     stage: LeadStage | None = LeadStage.NEW

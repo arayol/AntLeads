@@ -127,6 +127,8 @@ class AntLeadsClient:
         limit = max(1, min(int(limit or 50), 500))
         summary_fields = (
             "id",
+            "company_id",
+            "decision_role",
             "name",
             "source",
             "stage",
@@ -179,14 +181,48 @@ class AntLeadsClient:
         text: str,
         date: str | None = None,
         summary: str | None = None,
+        author: str | None = None,
     ) -> dict:
         payload: dict[str, Any] = {"type": interaction_type, "text": text}
         if date:
             payload["date"] = date
         if summary is not None:
             payload["summary"] = summary
+        if author:
+            payload["author"] = author
         return self._request(
             "POST", f"/leads/{urllib.parse.quote(lead_id)}/interactions", payload=payload
+        )
+
+    def list_companies(self) -> dict:
+        return self._request("GET", "/companies")
+
+    def get_company(self, company_id: str) -> dict:
+        return self._request("GET", f"/companies/{urllib.parse.quote(company_id)}")
+
+    def create_company(self, payload: dict) -> dict:
+        return self._request("POST", "/companies", payload=payload)
+
+    def update_company(self, company_id: str, updates: dict) -> dict:
+        return self._request(
+            "PATCH", f"/companies/{urllib.parse.quote(company_id)}", payload=updates
+        )
+
+    def add_company_contact(self, company_id: str, payload: dict) -> dict:
+        return self._request(
+            "POST", f"/companies/{urllib.parse.quote(company_id)}/contacts", payload=payload
+        )
+
+    def update_company_contact(self, company_id: str, contact_id: str, updates: dict) -> dict:
+        return self._request(
+            "PATCH",
+            f"/companies/{urllib.parse.quote(company_id)}/contacts/{urllib.parse.quote(contact_id)}",
+            payload=updates,
+        )
+
+    def add_company_touch(self, company_id: str, payload: dict) -> dict:
+        return self._request(
+            "POST", f"/companies/{urllib.parse.quote(company_id)}/touches", payload=payload
         )
 
     def delete_lead(self, lead_id: str) -> None:

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.config import settings
 from apps.api.database import get_db
 from apps.api.models import LeadORM, WidgetORM
-from packages.core.models.lead import LeadSource
+from packages.core.models.lead import LeadSource, LeadStage
 from packages.core.schemas.widget import (
     WidgetConfigResponse,
     WidgetCreateRequest,
@@ -167,6 +167,7 @@ async def submit_widget_form(
     lead_orm = LeadORM(
         name=submission.name,
         source=LeadSource.WEB_FORM,
+        stage=LeadStage.NEW,
         score=score,
         priority=suggested_priority,
         contact_info={
@@ -181,7 +182,17 @@ async def submit_widget_form(
         utm_source="widget",
         utm_medium=widget_id,
     )
+    from apps.api.services.company_service import link_contact_to_company
 
+    await link_contact_to_company(
+        db,
+        lead_orm,
+        submission.company,
+        defaults={
+            "stage": LeadStage.NEW,
+            "estimated_value": submission.estimated_value,
+        },
+    )
     db.add(lead_orm)
     await db.commit()
 

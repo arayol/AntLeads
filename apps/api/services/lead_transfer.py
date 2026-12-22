@@ -754,6 +754,7 @@ async def apply_import_rows(
         values = row["values"]
         if status == "update":
             lead = existing_by_id[row["duplicate_id"]]
+            old_company_name = str((lead.contact_info or {}).get("company") or "")
             existing_record = lead_record_from_orm(lead)
             merged = compute_updated_record(existing_record, row)
             lead.name = merged["name"]
@@ -778,6 +779,35 @@ async def apply_import_rows(
                 }
             )
             lead.contact_info = contact
+            from apps.api.services.companies import normalize_company_name
+            from apps.api.services.company_service import (
+                link_contact_to_company,
+                update_company_fields,
+            )
+            from apps.api.models import CompanyORM
+
+            defaults = {
+                "stage": LeadStage(merged["stage"]),
+                "owner": merged["owner"],
+                "estimated_value": merged["value"],
+                "next_action_date": merged["next_action_date"],
+            }
+            if (
+                normalize_company_name(old_company_name)
+                != normalize_company_name(merged["company"])
+                or lead.company_id is None
+            ):
+                await link_contact_to_company(
+                    db,
+                    lead,
+                    merged["company"],
+                    defaults=defaults,
+                    validate_owner=False,
+                )
+            elif lead.company_id is not None:
+                company = await db.get(CompanyORM, lead.company_id)
+                if company is not None:
+                    await update_company_fields(db, company, defaults, validate_owner=False)
             if merged.get("created_at"):
                 created_value = merged["created_at"]
                 if isinstance(created_value, str):
@@ -796,6 +826,7 @@ async def apply_import_rows(
                 if key not in existing_keys:
                     lead.interactions.append(
                         InteractionORM(
+                            company_id=lead.company_id,
                             type=interaction["type"],
                             text=interaction["text"],
                             date=interaction["date"],
@@ -833,9 +864,26 @@ async def apply_import_rows(
                 created_at=created_at,
                 updated_at=now,
             )
+            from apps.api.services.company_service import link_contact_to_company
+
+            await link_contact_to_company(
+                db,
+                lead,
+                values["company"],
+                defaults={
+                    "stage": LeadStage(values["stage"]),
+                    "owner": values["owner"],
+                    "estimated_value": values["value"],
+                    "next_action_date": values["next_action_date"],
+                    "sector": values["sector"],
+                    "city": values["city"],
+                },
+                validate_owner=False,
+            )
             for interaction in values.get("interactions") or []:
                 lead.interactions.append(
                     InteractionORM(
+                        company_id=lead.company_id,
                         type=interaction["type"],
                         text=interaction["text"],
                         date=interaction["date"],

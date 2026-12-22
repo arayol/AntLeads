@@ -4,6 +4,7 @@ import csv
 import io
 import json
 from datetime import datetime
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
@@ -12,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.api.database import get_db
-from apps.api.models import DataTransferLogORM, LeadORM, UserORM
+from apps.api.models import CompanyORM, DataTransferLogORM, LeadORM, UserORM
 from apps.api.rate_limit import (
     DATA_TRANSFER_BUCKET,
     DATA_TRANSFER_RATE_LIMIT,
@@ -105,6 +106,46 @@ async def load_existing_leads(db: AsyncSession) -> tuple[list[LeadORM], list[dic
     return leads, [lead_record_from_orm(lead) for lead in leads]
 
 
+async def unique_export_value(db: AsyncSession, records: list[dict]) -> float:
+    """Sum company values once per active company plus unlinked lead values."""
+    if not records:
+        return 0.0
+    ids = []
+    for record in records:
+        raw_id = record.get("id")
+        if not raw_id:
+            continue
+        try:
+            ids.append(raw_id if isinstance(raw_id, UUID) else UUID(str(raw_id)))
+        except ValueError:
+            continue
+    if not ids:
+        return 0.0
+    leads = (await db.execute(select(LeadORM).where(LeadORM.id.in_(ids)))).scalars().all()
+    company_ids = {lead.company_id for lead in leads if lead.company_id is not None}
+    companies: dict = {}
+    if company_ids:
+        company_rows = (
+            (await db.execute(select(CompanyORM).where(CompanyORM.id.in_(company_ids))))
+            .scalars()
+            .all()
+        )
+        companies = {company.id: company for company in company_rows}
+    seen: set = set()
+    total = 0.0
+    for lead in leads:
+        if lead.company_id is not None:
+            company = companies.get(lead.company_id)
+            if company is None or company.archived_at is not None:
+                continue
+            if lead.company_id not in seen:
+                seen.add(lead.company_id)
+                total += float(company.estimated_value or 0)
+        else:
+            total += float(lead.estimated_value or 0)
+    return total
+
+
 async def save_log(
     db: AsyncSession,
     kind: str,
@@ -188,7 +229,11 @@ async def export_preview(
     """Return how many leads match the requested export scope/filters."""
     _, records = await load_existing_leads(db)
     filters = payload.filters if payload.scope == "filtered" else None
-    return {"count": len(filter_records(records, filters))}
+    filtered = filter_records(records, filters)
+    return {
+        "count": len(filtered),
+        "total_value": await unique_export_value(db, filtered),
+    }
 
 
 def serialize_export_value(field: str, record: dict):
@@ -245,6 +290,7 @@ async def export_leads(
     _, records = await load_existing_leads(db)
     filters = payload.filters if payload.scope == "filtered" else None
     records = filter_records(records, filters)
+    total_value = await unique_export_value(db, records)
 
     selected_fields = payload.fields or [field for field, _ in EXPORT_FIELDS]
     valid_fields = [field for field, _ in EXPORT_FIELDS]
@@ -297,6 +343,7 @@ async def export_leads(
         payload_json = {
             "versao": 1,
             "exportado_em": datetime.utcnow().isoformat(timespec="seconds") + "Z",
+            "total_value": total_value,
             "leads": exported_leads,
         }
         content = json.dumps(payload_json, ensure_ascii=False, indent=2).encode("utf-8")

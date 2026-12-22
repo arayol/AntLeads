@@ -16,11 +16,13 @@ from mcp.server.mcpserver import Context
 mcp = MCPServer(
     "AntLeads",
     instructions=(
-        "AntLeads lead management CRM. Use list_leads/get_lead to read leads, create_lead/update_lead "
-        "to change them (including linkedin, site, next_message and touches/next message), "
-        "add_lead_interaction to append a touch, delete_lead to remove a lead, list_team_users to "
-        "see responsibles and list_lead_options to see valid stage, source and touch/interaction "
-        "values. The former 'archived' stage is merged into 'lost'."
+        "AntLeads company-centric CRM. Use list_companies/get_company for companies and their "
+        "contacts/timeline, create_company/update_company for canonical negotiation fields, "
+        "add_company_contact/update_company_contact for decision roles, and add_company_touch for "
+        "timeline touches. Legacy list_leads/get_lead/create_lead/update_lead/add_lead_interaction/"
+        "delete_lead remain compatible; linked lead negotiation fields delegate to the company. "
+        "Use list_team_users for responsibles and list_lead_options for valid values. The former "
+        "'archived' stage is merged into 'lost'; companies use archived_at separately."
     ),
     version="0.1.0",
 )
@@ -76,6 +78,7 @@ def create_lead(
     touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
+    decision_role: str | None = None,
     ctx: Context = None,
 ) -> dict[str, Any]:
     """Create a lead. source: web_form, referral, event, google_ads, linkedin, landing_page, meta_ads, tiktok_ads, import, direct, other. stage: new, contacted, qualified, proposal, won, lost. score is 0-100; when omitted it is calculated by the scoring algorithm. next_action_date is YYYY-MM-DD. linkedin is normalized to https://www.linkedin.com/... and site/website are the company website URL stored in contact_info; aniversario is short birthday text (e.g. '16 de outubro') stored in contact_info. proximaMensagem (alias next_message) is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history. owner defaults to the authenticated API key user when omitted."""
@@ -104,6 +107,7 @@ def create_lead(
         touches=touches,
         tags=tags,
         notes=notes,
+        decision_role=decision_role,
         agent_tag=detect_client_tag(ctx),
     )
 
@@ -133,6 +137,7 @@ def update_lead(
     touches: list[dict[str, Any]] | None = None,
     tags: list[str] | None = None,
     notes: str | None = None,
+    decision_role: str | None = None,
 ) -> dict[str, Any]:
     """Update only the provided fields of a lead. stage: new, contacted, qualified, proposal, won, lost. score is 0-100. next_action_date is YYYY-MM-DD or empty string to clear. linkedin, site/website and aniversario are merged into contact_info; proximaMensagem (alias next_message) is the next outreach draft (max 2000 chars). touches is an optional list of {channel/type, date, summary/resumo, text/texto} appended to the touch history."""
     require_scope("leads:write")
@@ -161,6 +166,7 @@ def update_lead(
         touches=touches,
         tags=tags,
         notes=notes,
+        decision_role=decision_role,
     )
 
 
@@ -189,6 +195,180 @@ def delete_lead(lead_id: str) -> dict[str, Any]:
     """Permanently delete a lead by ID. This cannot be undone."""
     require_scope("leads:write")
     return service.delete_lead(_client(), lead_id)
+
+
+@mcp.tool()
+def list_companies() -> dict[str, Any]:
+    """List companies with contact and touch counts."""
+    require_scope("leads:read")
+    return service.list_companies(_client())
+
+
+@mcp.tool()
+def get_company(company_id: str) -> dict[str, Any]:
+    """Get a company by ID with contacts, decision roles and consolidated touch timeline."""
+    require_scope("leads:read")
+    return service.get_company(_client(), company_id)
+
+
+@mcp.tool()
+def create_company(
+    name: str,
+    sector: str | None = None,
+    city: str | None = None,
+    site: str | None = None,
+    stage: str = "new",
+    owner: str | None = None,
+    estimated_value: float | None = None,
+    next_action_date: str | None = None,
+    next_message: str | None = None,
+    next_touch_date: str | None = None,
+    archived_at: str | None = None,
+) -> dict[str, Any]:
+    """Create a company; stage is one of new, contacted, qualified, proposal, won, lost. Dates are YYYY-MM-DD; next_message max 2000 chars; owner defaults to the API key user."""
+    require_scope("leads:write")
+    return service.create_company(
+        _client(),
+        name=name,
+        sector=sector,
+        city=city,
+        site=site,
+        stage=stage,
+        owner=owner,
+        estimated_value=estimated_value,
+        next_action_date=next_action_date,
+        next_message=next_message,
+        next_touch_date=next_touch_date,
+        archived_at=archived_at,
+    )
+
+
+@mcp.tool()
+def update_company(
+    company_id: str,
+    name: str | None = None,
+    sector: str | None = None,
+    city: str | None = None,
+    site: str | None = None,
+    stage: str | None = None,
+    owner: str | None = None,
+    estimated_value: float | None = None,
+    next_action_date: str | None = None,
+    next_message: str | None = None,
+    next_touch_date: str | None = None,
+    archived_at: str | None = None,
+) -> dict[str, Any]:
+    """Update canonical company fields and synchronize linked contacts. Use empty string for dates/next_message/archived_at to clear; next_message max 2000 chars."""
+    require_scope("leads:write")
+    return service.update_company(
+        _client(),
+        company_id=company_id,
+        name=name,
+        sector=sector,
+        city=city,
+        site=site,
+        stage=stage,
+        owner=owner,
+        estimated_value=estimated_value,
+        next_action_date=next_action_date,
+        next_message=next_message,
+        next_touch_date=next_touch_date,
+        archived_at=archived_at,
+    )
+
+
+@mcp.tool()
+def add_company_contact(
+    company_id: str,
+    name: str,
+    title: str | None = None,
+    decision_role: str = "other",
+    email: str | None = None,
+    phone: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    website: str | None = None,
+    aniversario: str | None = None,
+    notes: str | None = None,
+    tags: list[str] | None = None,
+    source: str = "other",
+) -> dict[str, Any]:
+    """Add a contact to a company. decision_role: decision_maker, influencer, user, other. linkedin is normalized; site/website/aniversario are stored in contact_info."""
+    require_scope("leads:write")
+    return service.add_company_contact(
+        _client(),
+        company_id=company_id,
+        name=name,
+        title=title,
+        decision_role=decision_role,
+        email=email,
+        phone=phone,
+        linkedin=linkedin,
+        site=site,
+        website=website,
+        aniversario=aniversario,
+        notes=notes,
+        tags=tags,
+        source=source,
+    )
+
+
+@mcp.tool()
+def update_company_contact(
+    company_id: str,
+    contact_id: str,
+    name: str | None = None,
+    title: str | None = None,
+    decision_role: str | None = None,
+    email: str | None = None,
+    phone: str | None = None,
+    linkedin: str | None = None,
+    site: str | None = None,
+    website: str | None = None,
+    aniversario: str | None = None,
+    notes: str | None = None,
+    tags: list[str] | None = None,
+) -> dict[str, Any]:
+    """Update contact fields/decision role inside a company; company negotiation fields are inherited from the company."""
+    require_scope("leads:write")
+    return service.update_company_contact(
+        _client(),
+        company_id=company_id,
+        contact_id=contact_id,
+        name=name,
+        title=title,
+        decision_role=decision_role,
+        email=email,
+        phone=phone,
+        linkedin=linkedin,
+        site=site,
+        website=website,
+        aniversario=aniversario,
+        notes=notes,
+        tags=tags,
+    )
+
+
+@mcp.tool()
+def add_company_touch(
+    company_id: str,
+    channel: str,
+    text: str,
+    contact_id: str | None = None,
+    date: str | None = None,
+    summary: str | None = None,
+) -> dict[str, Any]:
+    """Add a timeline touch to a company (optionally linked to a contact). channel: linkedin, linkedin_inmail, email, whatsapp, phone, meeting. Author is derived from the API key user."""
+    require_scope("leads:write")
+    return service.add_company_touch(
+        _client(),
+        company_id=company_id,
+        channel=channel,
+        text=text,
+        contact_id=contact_id,
+        date=date,
+        summary=summary,
+    )
 
 
 @mcp.tool()

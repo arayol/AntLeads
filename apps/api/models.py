@@ -6,11 +6,13 @@ from uuid import uuid4
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Column,
     DateTime,
     Enum,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -19,7 +21,7 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import relationship
 
 from apps.api.database import Base
-from packages.core.models.lead import LeadPriority, LeadSource, LeadStage
+from packages.core.models.lead import DecisionRole, LeadPriority, LeadSource, LeadStage
 from packages.core.models.task import TaskPriority, TaskStatus, TaskType
 
 
@@ -31,6 +33,16 @@ class CompanyORM(Base):
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     name = Column(String(255), nullable=False)
     normalized_name = Column(String(255), nullable=False, index=True)
+    sector = Column(String(120), nullable=True)
+    city = Column(String(120), nullable=True)
+    site = Column(String(500), nullable=True)
+    stage = Column(Enum(LeadStage), nullable=False, default=LeadStage.NEW, index=True)
+    owner = Column(String(120), nullable=True)
+    estimated_value = Column(Float, nullable=True)
+    next_action_date = Column(String(10), nullable=True)
+    next_message = Column(Text, nullable=True)
+    next_touch_date = Column(String(10), nullable=True)
+    archived_at = Column(DateTime, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 
@@ -48,6 +60,7 @@ class LeadORM(Base):
     stage = Column(Enum(LeadStage), nullable=False, default=LeadStage.NEW, index=True)
     priority = Column(Enum(LeadPriority), nullable=False, default=LeadPriority.MEDIUM, index=True)
     score = Column(Integer, default=0, nullable=False)
+    decision_role = Column(String(20), nullable=False, default=DecisionRole.OTHER.value)
 
     # Company grouping (Phase 2): nullable so old leads can stay unlinked until migration
     company_id = Column(
@@ -97,21 +110,35 @@ class LeadORM(Base):
 
 
 class InteractionORM(Base):
-    """Interaction registered with a lead."""
+    """Touch/interaction registered with a company and optionally a contact."""
 
     __tablename__ = "lead_interactions"
+    __table_args__ = (
+        CheckConstraint(
+            "company_id IS NOT NULL OR lead_id IS NOT NULL",
+            name="ck_lead_interactions_company_or_lead",
+        ),
+        Index("ix_lead_interactions_company_date", "company_id", "date"),
+    )
 
     id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     lead_id = Column(
-        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    company_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="CASCADE"),
+        nullable=True,
     )
     type = Column(String(20), nullable=False)
     summary = Column(Text, nullable=True)
     text = Column(Text, nullable=False, default="")
     date = Column(String(10), nullable=False)
+    author = Column(String(120), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     lead = relationship("LeadORM", back_populates="interactions")
+    company = relationship("CompanyORM")
 
 
 class TaskORM(Base):

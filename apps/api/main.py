@@ -29,6 +29,7 @@ from apps.api.routes import (
 from apps.api.routes import data as data_routes
 from apps.api.routes import settings as settings_routes
 from apps.api.services.companies import ensure_company_schema
+from apps.api.services.company_migration import ensure_phase3_schema
 from apps.api.session import DualKeySessionMiddleware
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -124,6 +125,7 @@ async def lifespan(app: FastAPI):
     await ensure_auth_schema()
     await ensure_lead_schema()
     await ensure_company_schema(engine)
+    await ensure_phase3_schema(engine)
     yield
     # Shutdown
 

@@ -29,6 +29,11 @@ LEADS_WINDOW_SECONDS = 60
 LEADS_IMPORT_BUCKET = "leads:import"
 LEADS_IMPORT_RATE_LIMIT = 10
 
+# Company/contact/touch API: 120 requests/minute per actor (same as leads API).
+COMPANIES_BUCKET = "companies"
+COMPANIES_RATE_LIMIT = 120
+COMPANIES_WINDOW_SECONDS = 60
+
 # Admin import/export: 10 requests/minute combined per admin actor (or IP fallback).
 DATA_TRANSFER_BUCKET = "data:transfer"
 DATA_TRANSFER_RATE_LIMIT = 10

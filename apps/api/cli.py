@@ -5,6 +5,7 @@ import asyncio
 import getpass
 import json
 import sys
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,6 +69,60 @@ async def _run_migrate_companies(apply: bool) -> None:
     print(json.dumps(report, indent=2, ensure_ascii=False))
 
 
+async def _run_migrate_phase3(
+    dry_run: bool, report_file: str | None, confirm_report: str | None
+) -> None:
+    from apps.api.database import engine
+    from apps.api.services.company_migration import (
+        apply_phase3_plan,
+        ensure_phase3_schema,
+        load_phase3_plan,
+        report_for_dry_run,
+    )
+
+    if dry_run:
+        if not report_file:
+            raise ValueError("--report-file is required with --dry-run")
+        async with AsyncSessionLocal() as session:
+            plan = await load_phase3_plan(session)
+        report = report_for_dry_run(plan)
+        target = Path(report_file)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+        summary = {
+            "mode": "dry-run",
+            "report_file": str(target),
+            "plan_hash": plan["plan_hash"],
+            "companies": len(plan["companies"]),
+            "divergences": len(plan["divergences"]),
+            "leads_without_company": len(plan["leads_without_company"]),
+            "touches": plan["touches"],
+        }
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
+        return
+
+    if not confirm_report:
+        raise ValueError("--confirm-report is required with --apply")
+    report_path = Path(confirm_report)
+    if not report_path.is_file():
+        raise ValueError(f"confirmed report not found: {confirm_report}")
+    reviewed = json.loads(report_path.read_text())
+    if reviewed.get("mode") != "dry-run":
+        raise ValueError("--confirm-report must point to a dry-run report")
+    async with AsyncSessionLocal() as session:
+        current_plan = await load_phase3_plan(session)
+    reviewed_hash = reviewed.get("plan_hash")
+    if not reviewed_hash or reviewed_hash != current_plan["plan_hash"]:
+        raise ValueError(
+            "confirmed report is stale or does not match the current data; "
+            "run --dry-run --report-file again and review it"
+        )
+    await ensure_phase3_schema(engine)
+    async with AsyncSessionLocal() as session:
+        result = await apply_phase3_plan(session, current_plan)
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="antleads-admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +137,15 @@ def main(argv=None) -> int:
     mode = migrate.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--apply", action="store_true")
+    phase3 = sub.add_parser(
+        "migrate-phase3",
+        help="migrate company negotiation fields, mirrors and touch links (requires confirmed report)",
+    )
+    phase3_mode = phase3.add_mutually_exclusive_group(required=True)
+    phase3_mode.add_argument("--dry-run", action="store_true")
+    phase3_mode.add_argument("--apply", action="store_true")
+    phase3.add_argument("--report-file")
+    phase3.add_argument("--confirm-report")
     args = parser.parse_args(argv)
     if args.command == "create-admin":
         try:
@@ -92,6 +156,18 @@ def main(argv=None) -> int:
     elif args.command == "migrate-companies":
         try:
             asyncio.run(_run_migrate_companies(apply=bool(args.apply)))
+        except (ValueError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    elif args.command == "migrate-phase3":
+        try:
+            asyncio.run(
+                _run_migrate_phase3(
+                    dry_run=bool(args.dry_run),
+                    report_file=args.report_file,
+                    confirm_report=args.confirm_report,
+                )
+            )
         except (ValueError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1
