@@ -162,6 +162,7 @@ class InteractionCreateRequest(BaseModel):
     text: str = Field(default="", max_length=4000, validation_alias=AliasChoices("text", "texto"))
     date: str | None = Field(default=None, validation_alias=AliasChoices("date", "data"))
     summary: str | None = Field(default=None, validation_alias=AliasChoices("summary", "resumo"))
+    author: str | None = Field(default=None, max_length=120)
 
     @field_validator("date", mode="before")
     @classmethod

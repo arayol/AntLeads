@@ -552,3 +552,8 @@ async def test_phase3_migration_rebuilds_interactions_backfills_and_is_idempoten
         company_count = (await session.execute(select(func.count(CompanyORM.id)))).scalar_one()
         assert company_count == 1
     await engine.dispose()
+
+
+def test_interaction_create_accepts_service_author_field():
+    payload = InteractionCreateRequest(type="email", text="Oi", author="rayol")
+    assert payload.author == "rayol"
