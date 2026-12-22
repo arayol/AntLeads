@@ -347,6 +347,8 @@ async def test_import_persists_new_contact_company_fields_and_decision_role():
         assert lead.contact_info["conexao_sem_mensagem"] == "não"
         assert lead.decision_role == "influencer"
         assert lead.next_message == "Enviar proposta"
+        assert lead.owner == "Rayol"
+        assert company.owner == "Rayol"
         assert company.site == "https://acme.example"
         assert company.next_message == "Enviar proposta"
         assert company.next_touch_date == "2026-12-31"

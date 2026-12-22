@@ -131,7 +131,7 @@ def _company_values_from_defaults(defaults: dict | None, owner: str | None = Non
         "city": _clean_optional_text(defaults.get("city")),
         "site": _clean_optional_text(defaults.get("site")),
         "stage": stage,
-        "owner": owner,
+        "owner": owner if owner is not None else _clean_optional_text(defaults.get("owner")),
         "estimated_value": _validated_estimated_value(defaults.get("estimated_value")),
         "next_action_date": validate_iso_date(defaults.get("next_action_date"), "next_action_date"),
         "next_message": _validated_message(defaults.get("next_message")),
