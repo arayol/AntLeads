@@ -205,6 +205,30 @@ def test_mcp_create_update_get_and_touch_fields():
         service.create_lead(client, name="X", touches=[{"canal": "fax", "texto": "x"}])
 
 
+def test_mcp_create_and_update_write_linkedin_and_website_links():
+    client = FakeClient()
+    service.create_lead(
+        client,
+        name="Site Lead",
+        linkedin="linkedin.com/in/site-lead",
+        website="https://site.example.com",
+    )
+    assert client.created["contact_info"]["linkedin"] == "https://www.linkedin.com/in/site-lead"
+    assert client.created["contact_info"]["website"] == "https://site.example.com"
+
+    service.update_lead(
+        client,
+        "lead-1",
+        linkedin="www.linkedin.com/in/site-lead-updated",
+        website="https://updated.example.com",
+        site="https://updated.example.com",
+    )
+    updated_contact = client.updated[1]["contact_info"]
+    assert updated_contact["linkedin"] == "https://www.linkedin.com/in/site-lead-updated"
+    assert updated_contact["website"] == "https://updated.example.com"
+    assert updated_contact["site"] == "https://updated.example.com"
+
+
 def test_mcp_tool_scope_enforcement():
     from apps.mcp.context import acting_scopes
     from apps.mcp.server import require_scope

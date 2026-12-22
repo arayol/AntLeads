@@ -42,6 +42,7 @@ def orm_to_pydantic(lead_orm: LeadORM) -> Lead:
     """Convert ORM model to Pydantic model."""
     return Lead(
         id=lead_orm.id,
+        company_id=lead_orm.company_id,
         name=lead_orm.name,
         source=lead_orm.source,
         stage=lead_orm.stage,

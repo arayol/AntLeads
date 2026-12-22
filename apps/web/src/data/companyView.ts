@@ -152,8 +152,14 @@ function pickDisplayName(contacts: Lead[]): { name: string; variants: string[]; 
 /** Build company-grouped views from individual leads (pure, deterministic). */
 export function buildCompanyView(leads: Lead[]): CompanyView[] {
   const groups = new Map<string, Lead[]>()
+  const normalizedNameByKey = new Map<string, string>()
   for (const lead of leads ?? []) {
-    const key = normalizeCompanyKey(lead.contact_info?.company)
+    const key = lead.company_id
+      ? `id:${lead.company_id}`
+      : normalizeCompanyKey(lead.contact_info?.company)
+    if (!normalizedNameByKey.has(key)) {
+      normalizedNameByKey.set(key, normalizeCompanyKey(lead.contact_info?.company))
+    }
     const current = groups.get(key)
     if (current) current.push(lead)
     else groups.set(key, [lead])
@@ -163,7 +169,12 @@ export function buildCompanyView(leads: Lead[]): CompanyView[] {
   const ambiguous = new Set<string>()
   for (let i = 0; i < keys.length; i += 1) {
     for (let j = i + 1; j < keys.length; j += 1) {
-      if (isPotentiallyAmbiguous(keys[i], keys[j])) {
+      if (
+        isPotentiallyAmbiguous(
+          normalizedNameByKey.get(keys[i]) ?? NO_COMPANY_KEY,
+          normalizedNameByKey.get(keys[j]) ?? NO_COMPANY_KEY
+        )
+      ) {
         ambiguous.add(keys[i])
         ambiguous.add(keys[j])
       }

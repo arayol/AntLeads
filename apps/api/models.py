@@ -23,6 +23,20 @@ from packages.core.models.lead import LeadPriority, LeadSource, LeadStage
 from packages.core.models.task import TaskPriority, TaskStatus, TaskType
 
 
+class CompanyORM(Base):
+    """Company grouping for one or more lead contacts."""
+
+    __tablename__ = "companies"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    name = Column(String(255), nullable=False)
+    normalized_name = Column(String(255), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    leads = relationship("LeadORM", back_populates="company")
+
+
 class LeadORM(Base):
     """Lead ORM model."""
 
@@ -34,6 +48,14 @@ class LeadORM(Base):
     stage = Column(Enum(LeadStage), nullable=False, default=LeadStage.NEW, index=True)
     priority = Column(Enum(LeadPriority), nullable=False, default=LeadPriority.MEDIUM, index=True)
     score = Column(Integer, default=0, nullable=False)
+
+    # Company grouping (Phase 2): nullable so old leads can stay unlinked until migration
+    company_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     # Contact info stored as JSON
     contact_info = Column(JSON, nullable=False, default=dict)
@@ -63,6 +85,7 @@ class LeadORM(Base):
     closed_at = Column(DateTime, nullable=True, index=True)
 
     # Relationships
+    company = relationship("CompanyORM", back_populates="leads")
     tasks = relationship("TaskORM", back_populates="lead", cascade="all, delete-orphan")
     interactions = relationship(
         "InteractionORM",

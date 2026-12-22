@@ -123,6 +123,7 @@ class Lead(BaseModel):
     """Lead business model."""
 
     id: UUID | None = None
+    company_id: UUID | None = None
     name: str
     source: LeadSource
     stage: LeadStage | None = LeadStage.NEW

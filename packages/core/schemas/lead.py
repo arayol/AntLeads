@@ -86,6 +86,7 @@ class LeadResponse(BaseModel):
     """Response schema for lead data."""
 
     id: UUID
+    company_id: UUID | None = None
     name: str
     source: LeadSource
     stage: LeadStage

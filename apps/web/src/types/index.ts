@@ -85,6 +85,7 @@ export interface LeadInteraction {
 
 export interface Lead {
   id: string
+  company_id?: string | null
   name: string
   source: LeadSource
   stage: LeadStage

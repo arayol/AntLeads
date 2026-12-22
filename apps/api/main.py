@@ -18,6 +18,7 @@ from apps.api.routes import (
     admin,
     auth,
     automation,
+    companies,
     funnel,
     leads,
     mcp_keys,
@@ -27,6 +28,7 @@ from apps.api.routes import (
 )
 from apps.api.routes import data as data_routes
 from apps.api.routes import settings as settings_routes
+from apps.api.services.companies import ensure_company_schema
 from apps.api.session import DualKeySessionMiddleware
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -38,6 +40,7 @@ PUBLIC_API_PATHS = {
 PUBLIC_WIDGET_PATH_RE = re.compile(r"^/api/v1/widgets/[^/]+/(config|submit)$")
 API_KEY_PATH_PREFIXES = (
     "/api/v1/leads",
+    "/api/v1/companies",
     "/api/v1/tasks",
     "/api/v1/funnel",
     "/api/v1/automation",
@@ -120,6 +123,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     await ensure_auth_schema()
     await ensure_lead_schema()
+    await ensure_company_schema(engine)
     yield
     # Shutdown
 
@@ -211,6 +215,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
+app.include_router(companies.router, prefix="/api/v1/companies", tags=["companies"])
 app.include_router(data_routes.router, prefix="/api/v1/data", tags=["data"])
 app.include_router(mcp_keys.router, prefix="/api/v1/mcp", tags=["mcp"])
 app.include_router(team.router, prefix="/api/v1/team", tags=["team"])

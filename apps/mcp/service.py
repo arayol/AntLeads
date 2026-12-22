@@ -109,6 +109,7 @@ def create_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    website: str | None = None,
     aniversario: str | None = None,
     next_message: str | None = None,
     proximaMensagem: str | None = None,
@@ -142,6 +143,7 @@ def create_lead(
             "city": city,
             "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
+            "website": website,
             "aniversario": aniversario,
         }.items()
         if value is not None
@@ -193,6 +195,7 @@ def update_lead(
     city: str | None = None,
     linkedin: str | None = None,
     site: str | None = None,
+    website: str | None = None,
     aniversario: str | None = None,
     next_message: str | None = None,
     proximaMensagem: str | None = None,
@@ -243,6 +246,7 @@ def update_lead(
             "city": city,
             "linkedin": normalize_linkedin_url(linkedin) if linkedin is not None else None,
             "site": site,
+            "website": website,
             "aniversario": aniversario,
         }.items()
         if value is not None
@@ -311,6 +315,7 @@ def list_lead_options() -> dict:
             "next_message": "draft/guidance for the next outreach, max 2000 chars",
             "linkedin": "LinkedIn profile URL in contact_info.linkedin (normalized https://www.linkedin.com/...)",
             "site": "company website URL in contact_info.site",
+            "website": "company website URL in contact_info.website (alias for site)",
             "aniversario": "short birthday text in contact_info.aniversario, e.g. '16 de outubro'",
             "proximaMensagem": "next outreach draft; alias next_message, max 2000 chars",
             "touches": "list of {type/channel, date, summary, text} appended to lead history",

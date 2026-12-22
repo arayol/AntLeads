@@ -223,6 +223,21 @@ test('similar names are kept separate and flagged for review; same normalized ke
   assert.deepEqual(lindoya.nameVariants, ['Lindoya Verão', 'Lindoya Verao'])
 })
 
+test('uses company_id when present and falls back to normalized name when NULL', () => {
+  const companies = buildCompanyView([
+    lead({ id: 'a', name: 'A', company_id: 'company-1', contact_info: { company: 'Tirolez' } }),
+    lead({ id: 'b', name: 'B', company_id: 'company-1', contact_info: { company: 'Tirolez Ltda' } }),
+    lead({ id: 'c', name: 'C', company_id: null, contact_info: { company: 'Lindoya Verão' } }),
+  ])
+  const byId = companies.find((item) => item.key === 'id:company-1')
+  assert.ok(byId)
+  assert.equal(byId.contacts.length, 2)
+  assert.equal(byId.referenceContact.id, 'b')
+  const fallback = companies.find((item) => item.name === 'Lindoya Verão')
+  assert.ok(fallback)
+  assert.equal(fallback.key, normalizeCompanyKey('Lindoya Verão'))
+})
+
 test('timeline sorts same date by created_at descending', () => {
   const [company] = buildCompanyView([
     lead({
