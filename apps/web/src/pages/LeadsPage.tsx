@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
   authApi,
+  companiesApi,
   fetchAllLeadsPages,
   leadsApi,
   teamApi,
@@ -28,7 +29,7 @@ import {
   type LeadViewMode,
   type SortKey,
 } from '../data/leads'
-import type { InteractionType, Lead, User } from '../types'
+import type { CompanyListResponse, InteractionType, Lead, User } from '../types'
 import '../leads.css'
 
 interface LeadsResponse {
@@ -49,6 +50,7 @@ const stageColorVar = (stage: string): string => {
 export default function LeadsPage() {
   const { t, locale } = useTranslation()
   const queryClient = useQueryClient()
+  const [searchParams] = useSearchParams()
   const [scope, setScope] = useViewScope()
   const [view, setView] = useState<LeadViewMode>('kanban')
   const [search, setSearch] = useState('')
@@ -111,6 +113,16 @@ export default function LeadsPage() {
     queryFn: fetchAllLeadsPages,
     enabled: scope === 'companies',
   })
+
+  const { data: companiesData } = useQuery<CompanyListResponse>({
+    queryKey: ['companies'],
+    queryFn: companiesApi.list,
+    enabled: scope === 'companies',
+  })
+  const persistedCompanies = useMemo(
+    () => new Map((companiesData?.companies ?? []).map((item) => [item.id, item])),
+    [companiesData]
+  )
 
   const leads = scope === 'companies' ? companyData?.leads ?? [] : peopleData?.leads ?? []
   const isLoading = scope === 'companies' ? companyLoading : peopleLoading
@@ -237,6 +249,14 @@ export default function LeadsPage() {
     if (scope !== 'companies') setActiveCompanyKey(null)
   }, [scope])
 
+  useEffect(() => {
+    const leadParam = searchParams.get('lead')
+    if (leadParam && leads.some((lead) => lead.id === leadParam)) {
+      setOpenId(leadParam)
+      setActiveCompanyKey(null)
+    }
+  }, [searchParams, leads])
+
   const sortedLeads = useMemo(() => {
     if (!sort.key) return filteredLeads
     const key = sort.key
@@ -260,14 +280,30 @@ export default function LeadsPage() {
   }, [filteredLeads, sort, locale, t])
 
   const openLeads = leads.filter((lead) => isOpenLead(lead.stage))
-  const pipeline = openLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0), 0)
+  const seenPipelineCompanies = new Set<string>()
+  const countedOpenLeads = openLeads.filter((lead) => {
+    if (!lead.company_id) return true
+    if (seenPipelineCompanies.has(lead.company_id)) return false
+    seenPipelineCompanies.add(lead.company_id)
+    return true
+  })
+  const pipeline = countedOpenLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0), 0)
   const weighted = Math.round(
-    openLeads.reduce((sum, lead) => sum + (lead.estimated_value ?? 0) * (lead.score / 100), 0)
+    countedOpenLeads.reduce(
+      (sum, lead) => sum + (lead.estimated_value ?? 0) * (lead.score / 100),
+      0
+    )
   )
   const today = todayISO()
   const lateCount = openLeads.filter(
     (lead) => lead.next_action_date && lead.next_action_date < today
   ).length
+  const refreshCompanyData = () => {
+    queryClient.invalidateQueries({ queryKey: ['leads'] })
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    queryClient.invalidateQueries({ queryKey: ['companies'] })
+    queryClient.invalidateQueries({ queryKey: ['funnel'] })
+  }
   const companyPipeline = companyViewsAll.reduce((sum, company) => sum + company.estimatedValue, 0)
   const companyLateCount = companyViewsAll.filter(
     (company) => company.nextActionDate && company.nextActionDate < today
@@ -417,6 +453,7 @@ export default function LeadsPage() {
                       <th>{t('Responsible')}</th>
                       <th className="lf-num">{t('Value')}</th>
                       <th>{t('Next action')}</th>
+                      <th>{t('Next touch')}</th>
                       <th>{t('Next message')}</th>
                     </tr>
                   </thead>
@@ -463,6 +500,14 @@ export default function LeadsPage() {
                           {company.nextActionDate
                             ? formatDateBR(company.nextActionDate)
                             : t('No action')}
+                        </td>
+                        <td>
+                          {company.companyId &&
+                          persistedCompanies.get(company.companyId)?.next_touch_date
+                            ? formatDateBR(
+                                persistedCompanies.get(company.companyId)?.next_touch_date ?? ''
+                              )
+                            : '—'}
                         </td>
                         <td>
                           <span
@@ -706,6 +751,7 @@ export default function LeadsPage() {
           company={activeCompany}
           onClose={() => setActiveCompanyKey(null)}
           onOpenContact={(contactId) => setOpenId(contactId)}
+          onCompanyChanged={refreshCompanyData}
         />
       )}
 

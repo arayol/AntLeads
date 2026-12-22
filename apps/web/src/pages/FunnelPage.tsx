@@ -1,7 +1,9 @@
-import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
+  companiesApi,
   fetchAllLeadsPages,
   funnelApi,
   type AllLeadsResponse,
@@ -14,6 +16,8 @@ import { useSettings } from '../settings'
 import { buildCompanyView } from '../data/companyView'
 import { LEAD_STAGES, formatBRL, formatDateBR, isOpenLead } from '../data/leads'
 import { ViewScopeToggle, useViewScope } from '../components/ViewScopeToggle'
+import CompanyPanel from '../components/CompanyPanel'
+import type { CompanyListResponse } from '../types'
 import '../leads.css'
 
 export default function FunnelPage() {
@@ -21,6 +25,9 @@ export default function FunnelPage() {
   const { theme } = useSettings()
   const isDark = theme === 'dark'
   const [scope, setScope] = useViewScope()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [activeCompanyKey, setActiveCompanyKey] = useState<string | null>(null)
   const { data, isLoading } = useQuery<FunnelData>({
     queryKey: ['funnel'],
     queryFn: () => funnelApi.get(),
@@ -31,8 +38,26 @@ export default function FunnelPage() {
     queryFn: fetchAllLeadsPages,
     enabled: scope === 'companies',
   })
+  const { data: companiesData } = useQuery<CompanyListResponse>({
+    queryKey: ['companies'],
+    queryFn: companiesApi.list,
+    enabled: scope === 'companies',
+  })
   const companyLeads = companyData?.leads ?? []
   const companyViews = useMemo(() => buildCompanyView(companyLeads), [companyLeads])
+  const persistedCompanies = useMemo(
+    () => new Map((companiesData?.companies ?? []).map((item) => [item.id, item])),
+    [companiesData]
+  )
+  const activeCompany = activeCompanyKey
+    ? companyViews.find((company) => company.key === activeCompanyKey) ?? null
+    : null
+  const refreshCompanyData = () => {
+    queryClient.invalidateQueries({ queryKey: ['leads'] })
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    queryClient.invalidateQueries({ queryKey: ['companies'] })
+    queryClient.invalidateQueries({ queryKey: ['funnel'] })
+  }
   const companyPipeline = useMemo(
     () => companyViews.reduce((sum, company) => sum + company.estimatedValue, 0),
     [companyViews]
@@ -117,8 +142,23 @@ export default function FunnelPage() {
                     </div>
                     <div className="lf-col-sum">{formatBRL(sum)}</div>
                     {items.length ? (
-                      items.map((company) => (
-                        <article className="lf-card lf-company-card" key={company.key}>
+                      items.map((company) => {
+                        const persisted = company.companyId
+                          ? persistedCompanies.get(company.companyId)
+                          : undefined
+                        return (
+                        <article
+                          className="lf-card lf-company-card"
+                          key={company.key}
+                          tabIndex={0}
+                          onClick={() => setActiveCompanyKey(company.key)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter') {
+                              event.preventDefault()
+                              setActiveCompanyKey(company.key)
+                            }
+                          }}
+                        >
                           <div className="lf-row">
                             <span className="lf-t">
                               {company.isNoCompany ? t('No company') : company.name}
@@ -148,10 +188,14 @@ export default function FunnelPage() {
                             </div>
                           )}
                           <div className="lf-c">
-                            {t('Next touch')}: —
+                            {t('Next touch')}:{' '}
+                            {persisted?.next_touch_date
+                              ? formatDateBR(persisted.next_touch_date)
+                              : '—'}
                           </div>
                         </article>
-                      ))
+                        )
+                      })
                     ) : (
                       <div className="lf-empty-col">{t('Drag a lead here')}</div>
                     )}
@@ -161,6 +205,17 @@ export default function FunnelPage() {
             </div>
           )}
         </div>
+        {activeCompany && (
+          <CompanyPanel
+            company={activeCompany}
+            onClose={() => setActiveCompanyKey(null)}
+            onOpenContact={(contactId) => {
+            setActiveCompanyKey(null)
+            navigate(`/leads?lead=${encodeURIComponent(contactId)}`)
+          }}
+            onCompanyChanged={refreshCompanyData}
+          />
+        )}
       </div>
     )
   }

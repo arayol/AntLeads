@@ -22,11 +22,13 @@ export interface CompanyTimelineItem {
   date: string
   summary: string
   text: string
+  author?: string | null
   createdAt?: string
 }
 
 export interface CompanyView {
   key: string
+  companyId: string | null
   name: string
   isNoCompany: boolean
   nameVariants: string[]
@@ -109,6 +111,7 @@ function buildTimeline(contacts: Lead[]): CompanyTimelineItem[] {
         date: interaction.date ?? '',
         summary: String(interaction.summary ?? '').trim() || firstLine(text),
         text,
+        author: interaction.author ?? null,
         createdAt: interaction.created_at,
       }
     })
@@ -206,6 +209,7 @@ export function buildCompanyView(leads: Lead[]): CompanyView[] {
       const stages = new Set(contacts.map((lead) => lead.stage))
       return {
         key,
+        companyId: key.startsWith('id:') ? key.slice(3) : null,
         name: display.name,
         isNoCompany: display.isNoCompany,
         nameVariants: display.variants,

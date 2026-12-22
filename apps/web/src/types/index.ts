@@ -77,15 +77,53 @@ export type InteractionType =
 export interface LeadInteraction {
   id?: string
   type: InteractionType
+  channel?: InteractionType | string
   text: string
   date: string
   summary?: string | null
+  author?: string | null
+  company_id?: string | null
+  contact_id?: string | null
+  contact_name?: string
   created_at?: string
+}
+
+export type DecisionRole = 'decision_maker' | 'influencer' | 'user' | 'other'
+
+export interface CompanySummary {
+  id: string
+  name: string
+  normalized_name: string
+  sector?: string | null
+  city?: string | null
+  site?: string | null
+  stage: LeadStage
+  owner?: string | null
+  estimated_value?: number | null
+  next_action_date?: string | null
+  next_message?: string | null
+  next_touch_date?: string | null
+  archived_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  contact_count?: number
+  touch_count?: number
+}
+
+export interface CompanyDetail {
+  company: CompanySummary
+  contacts: Lead[]
+  timeline: LeadInteraction[]
+}
+
+export interface CompanyListResponse {
+  companies: CompanySummary[]
 }
 
 export interface Lead {
   id: string
   company_id?: string | null
+  decision_role?: DecisionRole
   name: string
   source: LeadSource
   stage: LeadStage

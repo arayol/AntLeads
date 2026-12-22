@@ -1,5 +1,16 @@
 import axios from 'axios'
-import type { AppSettings, Lead, LeadInteraction, LeadStats, FunnelData, Task, User } from '../types'
+import type {
+  AppSettings,
+  CompanyDetail,
+  CompanyListResponse,
+  CompanySummary,
+  Lead,
+  LeadInteraction,
+  LeadStats,
+  FunnelData,
+  Task,
+  User,
+} from '../types'
 
 const api = axios.create({
   baseURL: '/api/v1',
@@ -172,6 +183,55 @@ export const leadsApi = {
 
   importLeads: async (leads: Partial<Lead>[]) => {
     const { data } = await api.post('/leads/import', { leads, source: 'import' })
+    return data
+  },
+}
+
+export const companiesApi = {
+  list: async () => {
+    const { data } = await api.get<CompanyListResponse>('/companies')
+    return data
+  },
+
+  get: async (id: string) => {
+    const { data } = await api.get<CompanyDetail>(`/companies/${id}`)
+    return data
+  },
+
+  create: async (payload: Partial<CompanySummary>) => {
+    const { data } = await api.post<CompanySummary>('/companies', payload)
+    return data
+  },
+
+  update: async (id: string, updates: Partial<CompanySummary>) => {
+    const { data } = await api.patch<CompanySummary>(`/companies/${id}`, updates)
+    return data
+  },
+
+  addContact: async (companyId: string, payload: Partial<Lead> & { decision_role?: string }) => {
+    const { data } = await api.post<Lead>(`/companies/${companyId}/contacts`, payload)
+    return data
+  },
+
+  updateContact: async (companyId: string, contactId: string, updates: Record<string, unknown>) => {
+    const { data } = await api.patch<Lead>(
+      `/companies/${companyId}/contacts/${contactId}`,
+      updates
+    )
+    return data
+  },
+
+  addTouch: async (
+    companyId: string,
+    payload: {
+      channel: string
+      contact_id?: string
+      date?: string
+      summary?: string
+      text: string
+    }
+  ) => {
+    const { data } = await api.post<LeadInteraction>(`/companies/${companyId}/touches`, payload)
     return data
   },
 }
