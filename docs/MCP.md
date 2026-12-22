@@ -36,8 +36,10 @@ Claude Desktop and Gemini CLI read and update the AntLeads lead base.
 Valid stages: `new`, `contacted`, `qualified`, `proposal`, `won`, `lost`
 (`archived` merged into `lost`). Valid interaction types/channels: `call`, `email`,
 `whatsapp`, `linkedin`, `linkedin_inmail`, `meeting`, `phone`, `note`.
-`next_message` (max 2000 chars), `contact_info.linkedin` and `contact_info.site`
-are accepted on create/update; `touches` accepts objects with `channel`/`type`/`canal`,
+`proximaMensagem`/`next_message` (max 2000 chars), `contact_info.linkedin` (normalized to
+`https://www.linkedin.com/...`), `contact_info.site` and short text `contact_info.aniversario`
+(e.g. `16 de outubro`) are accepted on create/update; `touches` accepts objects with
+`channel`/`type`/`canal`,
 `date`/`data`, `summary`/`resumo` and `text`/`texto`. `create_lead` defaults `owner` to
 the authenticated API key user, adds an automatic client tag (`Claude`, `Gemini`
 or `ChatGPT`, detected from the MCP `clientInfo`, falling back to the API key
