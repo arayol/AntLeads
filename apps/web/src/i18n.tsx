@@ -377,6 +377,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Could not save changes': 'Não foi possível salvar as alterações',
     'Could not save touch': 'Não foi possível salvar o toque',
     'Company touch': 'Toque da empresa',
+    'Changing the company relinks this contact; previous touches remain with the old company.': 'Alterar a empresa religa este contato; os toques anteriores permanecem na empresa anterior.',
   },
   es: {
     'Loading...': 'Cargando...',

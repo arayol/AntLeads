@@ -193,6 +193,8 @@ export default function LeadsPage() {
 
   const saveLead = async (id: string, updates: Partial<Lead>) => {
     await updateLeadRequest(id, updates)
+    queryClient.invalidateQueries({ queryKey: ['companies'] })
+    queryClient.invalidateQueries({ queryKey: ['funnel'] })
     setOpenId(null)
     notify(t('Changes saved'))
   }
@@ -1089,6 +1091,9 @@ function LeadDrawer({
     lead.estimated_value ? String(lead.estimated_value) : ''
   )
   const [score, setScore] = useState(String(lead.score))
+  const [leadName, setLeadName] = useState(lead.name ?? '')
+  const [jobTitle, setJobTitle] = useState(lead.contact_info?.title ?? '')
+  const [companyName, setCompanyName] = useState(lead.contact_info?.company ?? '')
   const [email, setEmail] = useState(lead.contact_info?.email ?? '')
   const [phone, setPhone] = useState(lead.contact_info?.phone ?? '')
   const [sector, setSector] = useState(lead.contact_info?.sector ?? '')
@@ -1119,6 +1124,11 @@ function LeadDrawer({
   })
 
   const handleSave = async () => {
+    const trimmedName = leadName.trim()
+    if (!trimmedName) {
+      notify(t('Enter the lead name.'))
+      return
+    }
     const trimmedEmail = email.trim()
     if (trimmedEmail && !isValidEmail(trimmedEmail)) {
       setEmailError(t('Enter a valid email address.'))
@@ -1135,12 +1145,15 @@ function LeadDrawer({
     setSaving(true)
     try {
       await onSave(lead.id, {
+        name: trimmedName,
         next_action_date: nextAction || null,
         owner: owner || null,
         estimated_value: parseMoneyBR(value),
         score: parsedScore,
         contact_info: {
           ...lead.contact_info,
+          title: jobTitle.trim(),
+          company: companyName.trim(),
           email: trimmedEmail,
           phone: phone.trim(),
           sector: sector.trim(),
@@ -1308,6 +1321,36 @@ function LeadDrawer({
         <div className="lf-section">
           <h3>{t('Contact')}</h3>
           <div className="lf-grid2">
+            <div style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="d-name">{t('Name')}</label>
+              <input
+                id="d-name"
+                value={leadName}
+                maxLength={200}
+                onChange={(event) => setLeadName(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="d-cargo">{t('Title')}</label>
+              <input
+                id="d-cargo"
+                value={jobTitle}
+                maxLength={200}
+                onChange={(event) => setJobTitle(event.target.value)}
+              />
+            </div>
+            <div>
+              <label htmlFor="d-company">{t('Company')}</label>
+              <input
+                id="d-company"
+                value={companyName}
+                maxLength={255}
+                onChange={(event) => setCompanyName(event.target.value)}
+              />
+              <div className="lf-hint">
+                {t('Changing the company relinks this contact; previous touches remain with the old company.')}
+              </div>
+            </div>
             <div>
               <label htmlFor="d-email">{t('Email')}</label>
               <input

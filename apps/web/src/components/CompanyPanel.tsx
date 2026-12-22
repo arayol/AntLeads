@@ -52,6 +52,7 @@ interface CompanyFormState {
 }
 
 interface ContactFormState {
+  name: string
   title: string
   decision_role: DecisionRole
   email: string
@@ -85,6 +86,7 @@ function formFromSummary(summary: CompanySummary): CompanyFormState {
 function formFromContact(contact: Lead): ContactFormState {
   const info = contact.contact_info ?? {}
   return {
+    name: contact.name ?? '',
     title: info.title ?? '',
     decision_role: (contact.decision_role ?? 'other') as DecisionRole,
     email: info.email ?? '',
@@ -251,10 +253,15 @@ export default function CompanyPanel({
 
   const saveContact = async (contactId: string) => {
     if (!companyId || !contactForm) return
+    if (!contactForm.name.trim()) {
+      setError(t('Enter the lead name.'))
+      return
+    }
     setSavingContact(true)
     setError('')
     try {
       await companiesApi.updateContact(companyId, contactId, {
+        name: contactForm.name.trim(),
         title: contactForm.title.trim() || null,
         decision_role: contactForm.decision_role,
         email: contactForm.email.trim() || null,
@@ -589,6 +596,18 @@ export default function CompanyPanel({
                       }}
                     >
                       <div className="lf-grid2">
+                        <label className="lf-field">
+                          <span className="lf-label">{t('Name')}</span>
+                          <input
+                            className="lf-input"
+                            value={contactForm.name}
+                            required
+                            maxLength={200}
+                            onChange={(event) =>
+                              setContactForm({ ...contactForm, name: event.target.value })
+                            }
+                          />
+                        </label>
                         <label className="lf-field">
                           <span className="lf-label">{t('Title')}</span>
                           <input
