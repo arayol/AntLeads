@@ -8,23 +8,33 @@ import {
   funnelApi,
   type AllLeadsResponse,
 } from '../services/api'
-import type { FunnelData } from '../types'
+import type { CompanyListResponse, CompanySummary, FunnelData, Lead } from '../types'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { TrendingDown } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { useSettings } from '../settings'
-import { buildCompanyView } from '../data/companyView'
+import { buildCompanyView, type CompanyView } from '../data/companyView'
 import { LEAD_STAGES, formatBRL, formatDateBR, isOpenLead } from '../data/leads'
-import { ViewScopeToggle, useViewScope } from '../components/ViewScopeToggle'
+import {
+  ViewLayoutToggle,
+  ViewScopeToggle,
+  useViewLayout,
+  useViewScope,
+} from '../components/ViewScopeToggle'
 import CompanyPanel from '../components/CompanyPanel'
-import type { CompanyListResponse } from '../types'
 import '../leads.css'
+
+const stageColorVar = (stage: string): string => {
+  const match = LEAD_STAGES.find((item) => item.value === stage)
+  return match ? `var(${match.colorVar})` : 'var(--lf-faint)'
+}
 
 export default function FunnelPage() {
   const { t } = useTranslation()
   const { theme } = useSettings()
   const isDark = theme === 'dark'
   const [scope, setScope] = useViewScope()
+  const [view, setView] = useViewLayout()
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [activeCompanyKey, setActiveCompanyKey] = useState<string | null>(null)
@@ -36,7 +46,6 @@ export default function FunnelPage() {
   const { data: companyData, isLoading: companyLoading } = useQuery<AllLeadsResponse>({
     queryKey: ['leads', 'all-pages'],
     queryFn: fetchAllLeadsPages,
-    enabled: scope === 'companies',
   })
   const { data: companiesData } = useQuery<CompanyListResponse>({
     queryKey: ['companies'],
@@ -84,6 +93,7 @@ export default function FunnelPage() {
             </div>
             <div className="lf-tools">
               <ViewScopeToggle scope={scope} onChange={setScope} />
+              <ViewLayoutToggle layout={view} onChange={setView} />
             </div>
           </header>
 
@@ -119,7 +129,7 @@ export default function FunnelPage() {
               <h2>{t('Your funnel is empty')}</h2>
               <p>{t('Use "+ New lead" to get started')}</p>
             </div>
-          ) : (
+          ) : view === 'kanban' ? (
             <div className="lf-board">
               {LEAD_STAGES.map((stage) => {
                 const items = companyViews.filter((company) => company.stage === stage.value)
@@ -197,12 +207,18 @@ export default function FunnelPage() {
                         )
                       })
                     ) : (
-                      <div className="lf-empty-col">{t('Drag a lead here')}</div>
+                      <div className="lf-empty-col">{t('Drag a company here')}</div>
                     )}
                   </section>
                 )
               })}
             </div>
+          ) : (
+            <CompanyListTable
+              companies={companyViews}
+              persistedCompanies={persistedCompanies}
+              onOpenCompany={setActiveCompanyKey}
+            />
           )}
         </div>
         {activeCompany && (
@@ -243,7 +259,10 @@ export default function FunnelPage() {
     <div className="container mx-auto px-4 py-8">
       <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
         <h1 className="text-3xl font-bold text-gray-900">{t('Sales Funnel')}</h1>
-        <ViewScopeToggle scope={scope} onChange={setScope} />
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewScopeToggle scope={scope} onChange={setScope} />
+          <ViewLayoutToggle layout={view} onChange={setView} />
+        </div>
       </div>
 
       {/* Summary Stats */}
@@ -372,6 +391,264 @@ export default function FunnelPage() {
           })}
         </div>
       </div>
+
+      <div className="lf-page lf-embed">
+        <div className="lf-wrap">
+          <h2 className="lf-title" style={{ fontSize: '20px' }}>
+            {t('Leads')}
+          </h2>
+          {companyLoading ? (
+            <div className="lf-empty-state">
+              <p>{t('Loading...')}</p>
+            </div>
+          ) : companyLeads.length === 0 ? (
+            <div className="lf-empty-state">
+              <p>{t('No leads found.')}</p>
+            </div>
+          ) : view === 'kanban' ? (
+            <PeopleKanban
+              leads={companyLeads}
+              onOpenLead={(id) => navigate(`/leads?lead=${encodeURIComponent(id)}`)}
+            />
+          ) : (
+            <PeopleTable
+              leads={companyLeads}
+              onOpenLead={(id) => navigate(`/leads?lead=${encodeURIComponent(id)}`)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function CompanyListTable({
+  companies,
+  persistedCompanies,
+  onOpenCompany,
+}: {
+  companies: CompanyView[]
+  persistedCompanies: Map<string, CompanySummary>
+  onOpenCompany: (key: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="lf-tbl">
+      <table className="lf-table">
+        <thead>
+          <tr>
+            <th>{t('Company')}</th>
+            <th>{t('Contacts')}</th>
+            <th>{t('Stage')}</th>
+            <th>{t('Responsible')}</th>
+            <th className="lf-num">{t('Value')}</th>
+            <th>{t('Next action')}</th>
+            <th>{t('Next touch')}</th>
+            <th>{t('Next message')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {companies.map((company) => (
+            <tr
+              key={company.key}
+              tabIndex={0}
+              onClick={() => onOpenCompany(company.key)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  onOpenCompany(company.key)
+                }
+              }}
+            >
+              <td>
+                <b>{company.isNoCompany ? t('No company') : company.name}</b>
+                {company.nameVariants.length > 1 && (
+                  <div className="lf-cargo">{company.nameVariants.join(' · ')}</div>
+                )}
+                {company.needsReview && (
+                  <div className="lf-warn lf-cargo">{t('Needs review')}</div>
+                )}
+              </td>
+              <td>{company.contacts.length}</td>
+              <td>
+                <span
+                  className="lf-stage"
+                  style={{
+                    background: stageColorVar(company.stage),
+                    color: 'var(--lf-bg)',
+                  }}
+                >
+                  {t(company.stage)}
+                </span>
+                {company.hasDivergentStages && (
+                  <div className="lf-warn lf-cargo">{t('Divergent stages')}</div>
+                )}
+              </td>
+              <td>{company.owners.length ? company.owners.join(', ') : t('Unassigned')}</td>
+              <td className="lf-num">{formatBRL(company.estimatedValue)}</td>
+              <td>
+                {company.nextActionDate
+                  ? formatDateBR(company.nextActionDate)
+                  : t('No action')}
+              </td>
+              <td>
+                {company.companyId &&
+                persistedCompanies.get(company.companyId)?.next_touch_date
+                  ? formatDateBR(
+                      persistedCompanies.get(company.companyId)?.next_touch_date ?? ''
+                    )
+                  : '—'}
+              </td>
+              <td>
+                <span className="lf-comp-next-msg" title={company.nextMessage ?? ''}>
+                  {company.nextMessage || '—'}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function PeopleKanban({
+  leads,
+  onOpenLead,
+}: {
+  leads: Lead[]
+  onOpenLead: (id: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="lf-board">
+      {LEAD_STAGES.map((stage) => {
+        const items = leads.filter((lead) => lead.stage === stage.value)
+        const sum = items.reduce((total, lead) => total + (lead.estimated_value ?? 0), 0)
+        return (
+          <section key={stage.value} className="lf-col" aria-label={t(stage.value)}>
+            <div className="lf-col-h">
+              <h2>
+                <span
+                  className="lf-dot"
+                  style={{ background: `var(${stage.colorVar})` }}
+                />
+                {t(stage.value)}
+              </h2>
+              <span className="lf-n">{items.length}</span>
+            </div>
+            <div className="lf-col-sum">{formatBRL(sum)}</div>
+            {items.length ? (
+              items.map((lead) => (
+                <article
+                  key={lead.id}
+                  className="lf-card"
+                  tabIndex={0}
+                  role="button"
+                  onClick={() => onOpenLead(lead.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      onOpenLead(lead.id)
+                    }
+                  }}
+                >
+                  <div className="lf-row">
+                    <span className="lf-t">{lead.name}</span>
+                    <span className={`lf-pts${lead.score >= 75 ? ' hi' : ''}`}>
+                      {lead.score}
+                    </span>
+                  </div>
+                  <div className="lf-c">
+                    {[
+                      lead.contact_info?.company,
+                      lead.contact_info?.city,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </div>
+                  <div className="lf-row">
+                    <span className="lf-val">{formatBRL(lead.estimated_value)}</span>
+                    <span className="lf-next">
+                      {lead.next_action_date
+                        ? formatDateBR(lead.next_action_date)
+                        : t('No action')}
+                    </span>
+                  </div>
+                  <div className="lf-c">{lead.owner || t('Unassigned')}</div>
+                </article>
+              ))
+            ) : (
+              <div className="lf-empty-col">{t('No leads found.')}</div>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
+function PeopleTable({
+  leads,
+  onOpenLead,
+}: {
+  leads: Lead[]
+  onOpenLead: (id: string) => void
+}) {
+  const { t } = useTranslation()
+  return (
+    <div className="lf-tbl">
+      <table className="lf-table">
+        <thead>
+          <tr>
+            <th>{t('Name and role')}</th>
+            <th>{t('Company')}</th>
+            <th>{t('Stage')}</th>
+            <th className="lf-num">{t('Value')}</th>
+            <th>{t('Next action')}</th>
+            <th>{t('Responsible')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {leads.map((lead) => (
+            <tr
+              key={lead.id}
+              tabIndex={0}
+              onClick={() => onOpenLead(lead.id)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  onOpenLead(lead.id)
+                }
+              }}
+            >
+              <td>
+                <b>{lead.name}</b>
+                <div className="lf-cargo">{lead.contact_info?.title ?? ''}</div>
+              </td>
+              <td>{lead.contact_info?.company ?? ''}</td>
+              <td>
+                <span
+                  className="lf-stage"
+                  style={{
+                    background: stageColorVar(lead.stage),
+                    color: 'var(--lf-bg)',
+                  }}
+                >
+                  {t(lead.stage)}
+                </span>
+              </td>
+              <td className="lf-num">{formatBRL(lead.estimated_value)}</td>
+              <td>
+                {lead.next_action_date
+                  ? formatDateBR(lead.next_action_date)
+                  : t('No action')}
+              </td>
+              <td>{lead.owner || t('Unassigned')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }

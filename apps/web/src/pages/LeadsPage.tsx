@@ -11,9 +11,14 @@ import {
   type AllLeadsResponse,
 } from '../services/api'
 import { useTranslation } from '../i18n'
-import { buildCompanyView } from '../data/companyView'
+import { buildCompanyView, type CompanyView } from '../data/companyView'
 import CompanyPanel from '../components/CompanyPanel'
-import { ViewScopeToggle, useViewScope } from '../components/ViewScopeToggle'
+import {
+  ViewLayoutToggle,
+  ViewScopeToggle,
+  useViewLayout,
+  useViewScope,
+} from '../components/ViewScopeToggle'
 import {
   INITIAL_STAGES,
   LEAD_SOURCES,
@@ -29,7 +34,7 @@ import {
   type LeadViewMode,
   type SortKey,
 } from '../data/leads'
-import type { CompanyListResponse, InteractionType, Lead, User } from '../types'
+import type { CompanyListResponse, CompanySummary, InteractionType, Lead, User } from '../types'
 import '../leads.css'
 
 interface LeadsResponse {
@@ -52,7 +57,7 @@ export default function LeadsPage() {
   const queryClient = useQueryClient()
   const [searchParams] = useSearchParams()
   const [scope, setScope] = useViewScope()
-  const [view, setView] = useState<LeadViewMode>('kanban')
+  const [view, setView] = useViewLayout()
   const [search, setSearch] = useState('')
   const [ownerFilter, setOwnerFilter] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
@@ -304,6 +309,18 @@ export default function LeadsPage() {
     queryClient.invalidateQueries({ queryKey: ['companies'] })
     queryClient.invalidateQueries({ queryKey: ['funnel'] })
   }
+  const moveCompany = async (companyKey: string, stage: string) => {
+    const company = companyViewsAll.find((item) => item.key === companyKey)
+    if (!company || company.stage === stage || !company.companyId) return
+    try {
+      await companiesApi.update(company.companyId, { stage: stage as Lead['stage'] })
+      refreshCompanyData()
+      notify(t('{{name}} moved to {{stage}}', { name: company.name, stage: t(stage) }))
+    } catch {
+      refreshCompanyData()
+      notify(t('Could not update company'))
+    }
+  }
   const companyPipeline = companyViewsAll.reduce((sum, company) => sum + company.estimatedValue, 0)
   const companyLateCount = companyViewsAll.filter(
     (company) => company.nextActionDate && company.nextActionDate < today
@@ -359,33 +376,14 @@ export default function LeadsPage() {
                 </option>
               ))}
             </select>
-            {scope === 'people' && (
-              <>
-                <div className="lf-seg" role="group" aria-label={t('View mode')}>
-                  <button
-                    type="button"
-                    aria-pressed={view === 'kanban'}
-                    onClick={() => setView('kanban')}
-                  >
-                    {t('Kanban')}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={view === 'list'}
-                    onClick={() => setView('list')}
-                  >
-                    {t('List')}
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="lf-btn lf-primary"
-                  onClick={() => setShowNew(true)}
-                >
-                  {t('+ New lead')}
-                </button>
-              </>
-            )}
+            <ViewLayoutToggle layout={view} onChange={setView} />
+            <button
+              type="button"
+              className="lf-btn lf-primary"
+              onClick={() => setShowNew(true)}
+            >
+              {t('+ New lead')}
+            </button>
           </div>
         </header>
 
@@ -431,7 +429,7 @@ export default function LeadsPage() {
 
         <main aria-busy={isLoading}>
           {isLoading ? (
-            <LeadsSkeleton view={scope === 'companies' ? 'list' : view} />
+            <LeadsSkeleton view={view} />
           ) : scope === 'companies' ? (
             companyViewsAll.length === 0 ? (
               <div className="lf-empty-state">
@@ -442,6 +440,13 @@ export default function LeadsPage() {
               <div className="lf-empty-state">
                 <p>{t('No leads match these filters')}</p>
               </div>
+            ) : view === 'kanban' ? (
+              <CompanyKanban
+                companies={companyViewsFiltered}
+                persistedCompanies={persistedCompanies}
+                onOpenCompany={setActiveCompanyKey}
+                onChangeStage={moveCompany}
+              />
             ) : (
               <div className="lf-tbl">
                 <table className="lf-table">
@@ -783,6 +788,142 @@ export default function LeadsPage() {
       <div className="lf-toast" role="status" aria-live="polite">
         {toast}
       </div>
+    </div>
+  )
+}
+
+function CompanyKanban({
+  companies,
+  persistedCompanies,
+  onOpenCompany,
+  onChangeStage,
+}: {
+  companies: CompanyView[]
+  persistedCompanies: Map<string, CompanySummary>
+  onOpenCompany: (key: string) => void
+  onChangeStage: (companyKey: string, stage: string) => void | Promise<void>
+}) {
+  const { t } = useTranslation()
+  const [draggingKey, setDraggingKey] = useState<string | null>(null)
+  const [dragOverStage, setDragOverStage] = useState<string | null>(null)
+
+  return (
+    <div className="lf-board">
+      {LEAD_STAGES.map((stage) => {
+        const items = companies.filter((company) => company.stage === stage.value)
+        const sum = items.reduce((total, company) => total + company.estimatedValue, 0)
+        return (
+          <section
+            key={stage.value}
+            className={`lf-col${dragOverStage === stage.value ? ' over' : ''}`}
+            aria-label={t(stage.value)}
+            onDragOver={(event) => {
+              if (!draggingKey) return
+              event.preventDefault()
+              setDragOverStage(stage.value)
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                setDragOverStage(null)
+              }
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              const key = event.dataTransfer.getData('text/plain') || draggingKey
+              setDragOverStage(null)
+              setDraggingKey(null)
+              if (key) void onChangeStage(key, stage.value)
+            }}
+          >
+            <div className="lf-col-h">
+              <h2>
+                <span
+                  className="lf-dot"
+                  style={{ background: `var(${stage.colorVar})` }}
+                />
+                {t(stage.value)}
+              </h2>
+              <span className="lf-n">{items.length}</span>
+            </div>
+            <div className="lf-col-sum">{formatBRL(sum)}</div>
+            {items.length ? (
+              items.map((company) => {
+                const persisted = company.companyId
+                  ? persistedCompanies.get(company.companyId)
+                  : undefined
+                const draggable = Boolean(company.companyId)
+                return (
+                  <article
+                    key={company.key}
+                    className={`lf-card lf-company-card${draggingKey === company.key ? ' dragging' : ''}`}
+                    draggable={draggable}
+                    tabIndex={0}
+                    role="button"
+                    aria-label={company.isNoCompany ? t('No company') : company.name}
+                    onClick={() => onOpenCompany(company.key)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault()
+                        onOpenCompany(company.key)
+                      }
+                    }}
+                    onDragStart={(event) => {
+                      if (!draggable) {
+                        event.preventDefault()
+                        return
+                      }
+                      setDraggingKey(company.key)
+                      event.dataTransfer.setData('text/plain', company.key)
+                      event.dataTransfer.effectAllowed = 'move'
+                    }}
+                    onDragEnd={() => {
+                      setDraggingKey(null)
+                      setDragOverStage(null)
+                    }}
+                  >
+                    <div className="lf-row">
+                      <span className="lf-t">
+                        {company.isNoCompany ? t('No company') : company.name}
+                      </span>
+                      <span className="lf-n">{company.contacts.length}</span>
+                    </div>
+                    {company.hasDivergentStages && (
+                      <div className="lf-warn lf-hint">{t('Divergent stages')}</div>
+                    )}
+                    {company.needsReview && (
+                      <div className="lf-warn lf-hint">{t('Needs review')}</div>
+                    )}
+                    <div className="lf-c">
+                      {company.owners.length ? company.owners.join(', ') : t('Unassigned')}
+                    </div>
+                    <div className="lf-row">
+                      <span className="lf-val">{formatBRL(company.estimatedValue)}</span>
+                      <span className="lf-next">
+                        {company.nextActionDate
+                          ? formatDateBR(company.nextActionDate)
+                          : t('No action')}
+                      </span>
+                    </div>
+                    {company.nextMessage && (
+                      <div className="lf-c lf-company-msg" title={company.nextMessage}>
+                        {company.nextMessage}
+                      </div>
+                    )}
+                    <div className="lf-c">
+                      {t('Next touch')}:{' '}
+                      {persisted?.next_touch_date
+                        ? formatDateBR(persisted.next_touch_date)
+                        : '—'}
+                    </div>
+                  </article>
+                )
+              })
+            ) : (
+              <div className="lf-empty-col">{t('Drag a company here')}</div>
+            )}
+          </section>
+        )
+      })}
     </div>
   )
 }

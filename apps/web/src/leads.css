@@ -31,6 +31,11 @@
   overflow-x: clip;
 }
 
+.lf-page.lf-embed {
+  min-height: 0;
+  background: transparent;
+}
+
 [data-theme='dark'] .lf-page {
   color-scheme: dark;
   --lf-bg: #0e1320;
