@@ -831,6 +831,144 @@
   }
 }
 
+.lf-scope-toggle {
+  display: inline-flex;
+  border: 1px solid var(--color-gray-300, #d1d5db);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.lf-scope-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 12px;
+  color: var(--color-gray-600, #4b5563);
+  cursor: pointer;
+  font: inherit;
+}
+
+.lf-page .lf-scope-toggle button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 6px 12px;
+  color: var(--lf-muted);
+}
+
+.lf-scope-toggle button[aria-pressed='true'],
+.lf-page .lf-scope-toggle button[aria-pressed='true'] {
+  background: var(--color-gray-100, #f3f4f6);
+  color: var(--color-gray-900, #111827);
+  font-weight: 600;
+}
+
+.lf-page .lf-scope-toggle button[aria-pressed='true'] {
+  background: var(--lf-panel-2);
+  color: var(--lf-fg);
+}
+
+.lf-alert {
+  border: 1px solid var(--lf-line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+
+.lf-alert-warning {
+  border-color: var(--lf-warn);
+  color: var(--lf-warn);
+}
+
+.lf-label {
+  display: block;
+  font-size: 12px;
+  color: var(--lf-muted);
+  margin-bottom: 2px;
+}
+
+.lf-hint {
+  font-size: 12px;
+}
+
+.lf-comp-variants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lf-comp-message {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+
+.lf-comp-contacts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lf-contact-card {
+  border: 1px solid var(--lf-line-2);
+  border-radius: 10px;
+  padding: 10px;
+  background: var(--lf-panel);
+  min-width: 0;
+}
+
+.lf-contact-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.lf-contact-links {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.lf-contact-links a {
+  color: var(--lf-accent);
+  text-decoration: underline;
+}
+
+.lf-contact-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+.lf-company-card {
+  cursor: default;
+}
+
+.lf-company-msg {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lf-comp-next-msg {
+  display: inline-block;
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.lf-company-drawer {
+  z-index: 21;
+}
+
 @media (max-width: 640px) {
   .lf-drawer {
     padding-left: 16px;

@@ -78,6 +78,60 @@ export const adminApi = {
   },
 }
 
+interface LeadPageResponse {
+  leads: Lead[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+export interface AllLeadsResponse {
+  leads: Lead[]
+  total: number
+  pages_loaded: number
+  total_pages: number
+  truncated: boolean
+}
+
+export const COMPANY_VIEW_PAGE_SIZE = 500
+export const LARGE_COMPANY_VIEW_THRESHOLD = 2000
+const MAX_COMPANY_VIEW_PAGES = 200
+
+/** Fetch every page of /leads/ for company grouping instead of only the first 500 leads. */
+export async function fetchAllLeadsPages(): Promise<AllLeadsResponse> {
+  const leads: Lead[] = []
+  let page = 1
+  let totalPages = 1
+  let total = 0
+  let pagesLoaded = 0
+  let truncated = false
+
+  while (page <= totalPages) {
+    const { data } = await api.get<LeadPageResponse>('/leads/', {
+      params: { page, page_size: COMPANY_VIEW_PAGE_SIZE },
+    })
+    leads.push(...(data.leads ?? []))
+    total = Number(data.total) || leads.length
+    totalPages = Number(data.total_pages) || 1
+    pagesLoaded += 1
+    if (page >= MAX_COMPANY_VIEW_PAGES && page < totalPages) {
+      truncated = true
+      break
+    }
+    if (!data.leads?.length) break
+    page += 1
+  }
+
+  return {
+    leads,
+    total,
+    pages_loaded: pagesLoaded,
+    total_pages: totalPages,
+    truncated,
+  }
+}
+
 export const leadsApi = {
   getAll: async (params?: { page?: number; page_size?: number; stage?: string; search?: string }) => {
     const { data } = await api.get('/leads/', { params })

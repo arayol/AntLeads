@@ -1,8 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import { authApi, leadsApi, teamApi } from '../services/api'
+import {
+  LARGE_COMPANY_VIEW_THRESHOLD,
+  authApi,
+  fetchAllLeadsPages,
+  leadsApi,
+  teamApi,
+  type AllLeadsResponse,
+} from '../services/api'
 import { useTranslation } from '../i18n'
+import { buildCompanyView } from '../data/companyView'
+import CompanyPanel from '../components/CompanyPanel'
+import { ViewScopeToggle, useViewScope } from '../components/ViewScopeToggle'
 import {
   INITIAL_STAGES,
   LEAD_SOURCES,
@@ -39,10 +49,12 @@ const stageColorVar = (stage: string): string => {
 export default function LeadsPage() {
   const { t, locale } = useTranslation()
   const queryClient = useQueryClient()
+  const [scope, setScope] = useViewScope()
   const [view, setView] = useState<LeadViewMode>('kanban')
   const [search, setSearch] = useState('')
   const [ownerFilter, setOwnerFilter] = useState('all')
   const [openId, setOpenId] = useState<string | null>(null)
+  const [activeCompanyKey, setActiveCompanyKey] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
   const [sort, setSort] = useState<SortState>({ key: null, dir: 1 })
@@ -85,24 +97,35 @@ export default function LeadsPage() {
     retry: false,
   })
 
-  const { data, isLoading } = useQuery<LeadsResponse>({
+  const { data: peopleData, isLoading: peopleLoading } = useQuery<LeadsResponse>({
     queryKey: ['leads', 'all'],
     queryFn: async () => {
       const response = await leadsApi.getAll({ page: 1, page_size: 500 })
       return response as LeadsResponse
     },
+    enabled: scope === 'people',
   })
 
-  const leads = data?.leads ?? []
+  const { data: companyData, isLoading: companyLoading } = useQuery<AllLeadsResponse>({
+    queryKey: ['leads', 'all-pages'],
+    queryFn: fetchAllLeadsPages,
+    enabled: scope === 'companies',
+  })
+
+  const leads = scope === 'companies' ? companyData?.leads ?? [] : peopleData?.leads ?? []
+  const isLoading = scope === 'companies' ? companyLoading : peopleLoading
 
   const setLeads = (updater: (current: Lead[]) => Lead[]) => {
     queryClient.setQueryData<LeadsResponse>(['leads', 'all'], (old) =>
       old ? { ...old, leads: updater(old.leads) } : old
     )
+    queryClient.setQueryData<AllLeadsResponse>(['leads', 'all-pages'], (old) =>
+      old ? { ...old, leads: updater(old.leads) } : old
+    )
   }
 
   const invalidateLeads = () => {
-    queryClient.invalidateQueries({ queryKey: ['leads', 'all'] })
+    queryClient.invalidateQueries({ queryKey: ['leads'] })
     queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
   }
 
@@ -192,11 +215,27 @@ export default function LeadsPage() {
       const matchesOwner = ownerFilter === 'all' || lead.owner === ownerFilter
       if (!matchesOwner) return false
       if (!query) return true
-      return [lead.name, lead.contact_info?.company, lead.contact_info?.email].some((value) =>
-        (value ?? '').toLowerCase().includes(query)
-      )
+      return [
+        lead.name,
+        lead.contact_info?.company,
+        lead.contact_info?.email,
+        lead.contact_info?.linkedin,
+      ].some((value) => (value ?? '').toLowerCase().includes(query))
     })
   }, [leads, search, ownerFilter])
+
+  const companyViewsAll = useMemo(() => buildCompanyView(leads), [leads])
+  const companyViewsFiltered = useMemo(
+    () => buildCompanyView(filteredLeads),
+    [filteredLeads]
+  )
+  const activeCompany = activeCompanyKey
+    ? companyViewsAll.find((company) => company.key === activeCompanyKey) ?? null
+    : null
+
+  useEffect(() => {
+    if (scope !== 'companies') setActiveCompanyKey(null)
+  }, [scope])
 
   const sortedLeads = useMemo(() => {
     if (!sort.key) return filteredLeads
@@ -229,6 +268,10 @@ export default function LeadsPage() {
   const lateCount = openLeads.filter(
     (lead) => lead.next_action_date && lead.next_action_date < today
   ).length
+  const companyPipeline = companyViewsAll.reduce((sum, company) => sum + company.estimatedValue, 0)
+  const companyLateCount = companyViewsAll.filter(
+    (company) => company.nextActionDate && company.nextActionDate < today
+  ).length
   const hasFilters = Boolean(search.trim()) || ownerFilter !== 'all'
   const activeLead = openId ? leads.find((lead) => lead.id === openId) ?? null : null
 
@@ -246,13 +289,19 @@ export default function LeadsPage() {
           <div>
             <h1 className="lf-title">{t('Lead funnel')}</h1>
             <div className="lf-sub">
-              {t('{{count}} leads, {{open}} open', {
-                count: leads.length,
-                open: openLeads.length,
-              })}
+              {scope === 'companies'
+                ? t('{{count}} companies, {{contacts}} contacts', {
+                    count: companyViewsAll.length,
+                    contacts: leads.length,
+                  })
+                : t('{{count}} leads, {{open}} open', {
+                    count: leads.length,
+                    open: openLeads.length,
+                  })}
             </div>
           </div>
           <div className="lf-tools">
+            <ViewScopeToggle scope={scope} onChange={setScope} />
             <input
               type="search"
               className="lf-search"
@@ -274,48 +323,161 @@ export default function LeadsPage() {
                 </option>
               ))}
             </select>
-            <div className="lf-seg" role="group" aria-label={t('View mode')}>
-              <button
-                type="button"
-                aria-pressed={view === 'kanban'}
-                onClick={() => setView('kanban')}
-              >
-                {t('Kanban')}
-              </button>
-              <button
-                type="button"
-                aria-pressed={view === 'list'}
-                onClick={() => setView('list')}
-              >
-                {t('List')}
-              </button>
-            </div>
-            <button
-              type="button"
-              className="lf-btn lf-primary"
-              onClick={() => setShowNew(true)}
-            >
-              {t('+ New lead')}
-            </button>
+            {scope === 'people' && (
+              <>
+                <div className="lf-seg" role="group" aria-label={t('View mode')}>
+                  <button
+                    type="button"
+                    aria-pressed={view === 'kanban'}
+                    onClick={() => setView('kanban')}
+                  >
+                    {t('Kanban')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={view === 'list'}
+                    onClick={() => setView('list')}
+                  >
+                    {t('List')}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="lf-btn lf-primary"
+                  onClick={() => setShowNew(true)}
+                >
+                  {t('+ New lead')}
+                </button>
+              </>
+            )}
           </div>
         </header>
 
         <div className="lf-summary">
-          <span>
-            {t('Pipeline:')} <b>{formatBRL(pipeline)}</b>
-          </span>
-          <span>
-            {t('Weighted by score:')} <b>{formatBRL(weighted)}</b>
-          </span>
-          <span>
-            {t('Overdue actions:')}{' '}
-            <b className={lateCount > 0 ? 'lf-warn' : undefined}>{lateCount}</b>
-          </span>
+          {scope === 'companies' ? (
+            <>
+              <span>
+                {t('Pipeline:')} <b>{formatBRL(companyPipeline)}</b>
+              </span>
+              <span>
+                {t('Overdue actions:')}{' '}
+                <b className={companyLateCount > 0 ? 'lf-warn' : undefined}>{companyLateCount}</b>
+              </span>
+            </>
+          ) : (
+            <>
+              <span>
+                {t('Pipeline:')} <b>{formatBRL(pipeline)}</b>
+              </span>
+              <span>
+                {t('Weighted by score:')} <b>{formatBRL(weighted)}</b>
+              </span>
+              <span>
+                {t('Overdue actions:')}{' '}
+                <b className={lateCount > 0 ? 'lf-warn' : undefined}>{lateCount}</b>
+              </span>
+            </>
+          )}
         </div>
+
+        {scope === 'companies' && companyData?.truncated && (
+          <div className="lf-alert lf-alert-warning" role="alert">
+            {t('Some pages could not be loaded; company view may be incomplete.')}
+          </div>
+        )}
+        {scope === 'companies' && !companyData?.truncated && leads.length > LARGE_COMPANY_VIEW_THRESHOLD && (
+          <div className="lf-alert lf-alert-warning" role="note">
+            {t('Lots of leads loaded ({{count}}); the company view may be slower.', {
+              count: leads.length,
+            })}
+          </div>
+        )}
 
         <main aria-busy={isLoading}>
           {isLoading ? (
-            <LeadsSkeleton view={view} />
+            <LeadsSkeleton view={scope === 'companies' ? 'list' : view} />
+          ) : scope === 'companies' ? (
+            companyViewsAll.length === 0 ? (
+              <div className="lf-empty-state">
+                <h2>{t('Your funnel is empty')}</h2>
+                <p>{t('Use "+ New lead" to get started')}</p>
+              </div>
+            ) : companyViewsFiltered.length === 0 ? (
+              <div className="lf-empty-state">
+                <p>{t('No leads match these filters')}</p>
+              </div>
+            ) : (
+              <div className="lf-tbl">
+                <table className="lf-table">
+                  <thead>
+                    <tr>
+                      <th>{t('Company')}</th>
+                      <th>{t('Contacts')}</th>
+                      <th>{t('Stage')}</th>
+                      <th>{t('Responsible')}</th>
+                      <th className="lf-num">{t('Value')}</th>
+                      <th>{t('Next action')}</th>
+                      <th>{t('Next message')}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {companyViewsFiltered.map((company) => (
+                      <tr
+                        key={company.key}
+                        tabIndex={0}
+                        onClick={() => setActiveCompanyKey(company.key)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            setActiveCompanyKey(company.key)
+                          }
+                        }}
+                      >
+                        <td>
+                          <b>{company.isNoCompany ? t('No company') : company.name}</b>
+                          {company.nameVariants.length > 1 && (
+                            <div className="lf-cargo">{company.nameVariants.join(' · ')}</div>
+                          )}
+                          {company.needsReview && (
+                            <div className="lf-warn lf-cargo">{t('Needs review')}</div>
+                          )}
+                        </td>
+                        <td>{company.contacts.length}</td>
+                        <td>
+                          <span
+                            className="lf-stage"
+                            style={{
+                              background: stageColorVar(company.stage),
+                              color: 'var(--lf-bg)',
+                            }}
+                          >
+                            {t(company.stage)}
+                          </span>
+                          {company.hasDivergentStages && (
+                            <div className="lf-warn lf-cargo">{t('Divergent stages')}</div>
+                          )}
+                        </td>
+                        <td>{company.owners.length ? company.owners.join(', ') : t('Unassigned')}</td>
+                        <td className="lf-num">{formatBRL(company.estimatedValue)}</td>
+                        <td>
+                          {company.nextActionDate
+                            ? formatDateBR(company.nextActionDate)
+                            : t('No action')}
+                        </td>
+                        <td>
+                          <span
+                            className="lf-comp-next-msg"
+                            title={company.nextMessage ?? ''}
+                          >
+                            {company.nextMessage || '—'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )
           ) : leads.length === 0 ? (
             <div className="lf-empty-state">
               <h2>{t('Your funnel is empty')}</h2>
@@ -538,6 +700,14 @@ export default function LeadsPage() {
           )}
         </main>
       </div>
+
+      {scope === 'companies' && activeCompany && (
+        <CompanyPanel
+          company={activeCompany}
+          onClose={() => setActiveCompanyKey(null)}
+          onOpenContact={(contactId) => setOpenId(contactId)}
+        />
+      )}
 
       {activeLead && (
         <LeadDrawer

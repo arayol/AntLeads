@@ -1,19 +1,169 @@
+import { useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { funnelApi } from '../services/api'
+import {
+  LARGE_COMPANY_VIEW_THRESHOLD,
+  fetchAllLeadsPages,
+  funnelApi,
+  type AllLeadsResponse,
+} from '../services/api'
 import type { FunnelData } from '../types'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import { TrendingDown } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import { useSettings } from '../settings'
+import { buildCompanyView } from '../data/companyView'
+import { LEAD_STAGES, formatBRL, formatDateBR, isOpenLead } from '../data/leads'
+import { ViewScopeToggle, useViewScope } from '../components/ViewScopeToggle'
+import '../leads.css'
 
 export default function FunnelPage() {
   const { t } = useTranslation()
   const { theme } = useSettings()
   const isDark = theme === 'dark'
+  const [scope, setScope] = useViewScope()
   const { data, isLoading } = useQuery<FunnelData>({
     queryKey: ['funnel'],
     queryFn: () => funnelApi.get(),
+    enabled: scope === 'people',
   })
+  const { data: companyData, isLoading: companyLoading } = useQuery<AllLeadsResponse>({
+    queryKey: ['leads', 'all-pages'],
+    queryFn: fetchAllLeadsPages,
+    enabled: scope === 'companies',
+  })
+  const companyLeads = companyData?.leads ?? []
+  const companyViews = useMemo(() => buildCompanyView(companyLeads), [companyLeads])
+  const companyPipeline = useMemo(
+    () => companyViews.reduce((sum, company) => sum + company.estimatedValue, 0),
+    [companyViews]
+  )
+
+  if (scope === 'companies') {
+    const today = new Date().toISOString().slice(0, 10)
+    const openCompanies = companyViews.filter((company) => isOpenLead(company.stage))
+    const overdue = openCompanies.filter(
+      (company) => company.nextActionDate && company.nextActionDate < today
+    ).length
+    return (
+      <div className="lf-page">
+        <div className="lf-wrap">
+          <header className="lf-top">
+            <div>
+              <h1 className="lf-title">{t('Sales Funnel')}</h1>
+              <div className="lf-sub">
+                {t('{{count}} companies, {{contacts}} contacts', {
+                  count: companyViews.length,
+                  contacts: companyLeads.length,
+                })}
+              </div>
+            </div>
+            <div className="lf-tools">
+              <ViewScopeToggle scope={scope} onChange={setScope} />
+            </div>
+          </header>
+
+          <div className="lf-summary">
+            <span>
+              {t('Pipeline:')} <b>{formatBRL(companyPipeline)}</b>
+            </span>
+            <span>
+              {t('Overdue actions:')}{' '}
+              <b className={overdue > 0 ? 'lf-warn' : undefined}>{overdue}</b>
+            </span>
+          </div>
+
+          {companyData?.truncated && (
+            <div className="lf-alert lf-alert-warning" role="alert">
+              {t('Some pages could not be loaded; company view may be incomplete.')}
+            </div>
+          )}
+          {!companyData?.truncated && companyLeads.length > LARGE_COMPANY_VIEW_THRESHOLD && (
+            <div className="lf-alert lf-alert-warning" role="note">
+              {t('Lots of leads loaded ({{count}}); the company view may be slower.', {
+                count: companyLeads.length,
+              })}
+            </div>
+          )}
+
+          {companyLoading ? (
+            <div className="lf-empty-state">
+              <p>{t('Loading...')}</p>
+            </div>
+          ) : companyViews.length === 0 ? (
+            <div className="lf-empty-state">
+              <h2>{t('Your funnel is empty')}</h2>
+              <p>{t('Use "+ New lead" to get started')}</p>
+            </div>
+          ) : (
+            <div className="lf-board">
+              {LEAD_STAGES.map((stage) => {
+                const items = companyViews.filter((company) => company.stage === stage.value)
+                const sum = items.reduce((total, company) => total + company.estimatedValue, 0)
+                return (
+                  <section
+                    key={stage.value}
+                    className="lf-col"
+                    aria-label={t(stage.value)}
+                  >
+                    <div className="lf-col-h">
+                      <h2>
+                        <span
+                          className="lf-dot"
+                          style={{ background: `var(${stage.colorVar})` }}
+                        />
+                        {t(stage.value)}
+                      </h2>
+                      <span className="lf-n">{items.length}</span>
+                    </div>
+                    <div className="lf-col-sum">{formatBRL(sum)}</div>
+                    {items.length ? (
+                      items.map((company) => (
+                        <article className="lf-card lf-company-card" key={company.key}>
+                          <div className="lf-row">
+                            <span className="lf-t">
+                              {company.isNoCompany ? t('No company') : company.name}
+                            </span>
+                            <span className="lf-n">{company.contacts.length}</span>
+                          </div>
+                          {company.hasDivergentStages && (
+                            <div className="lf-warn lf-hint">{t('Divergent stages')}</div>
+                          )}
+                          {company.needsReview && (
+                            <div className="lf-warn lf-hint">{t('Needs review')}</div>
+                          )}
+                          <div className="lf-c">
+                            {company.owners.length ? company.owners.join(', ') : t('Unassigned')}
+                          </div>
+                          <div className="lf-row">
+                            <span className="lf-val">{formatBRL(company.estimatedValue)}</span>
+                            <span className="lf-next">
+                              {company.nextActionDate
+                                ? formatDateBR(company.nextActionDate)
+                                : t('No action')}
+                            </span>
+                          </div>
+                          {company.nextMessage && (
+                            <div className="lf-c lf-company-msg" title={company.nextMessage}>
+                              {company.nextMessage}
+                            </div>
+                          )}
+                          <div className="lf-c">
+                            {t('Next touch')}: —
+                          </div>
+                        </article>
+                      ))
+                    ) : (
+                      <div className="lf-empty-col">{t('Drag a lead here')}</div>
+                    )}
+                  </section>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   const chartData = data?.stages.map((stage) => ({
     stage: t(stage.stage).toUpperCase(),
@@ -36,7 +186,10 @@ export default function FunnelPage() {
 
   return (
     <div className="container mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold text-gray-900 mb-8">{t('Sales Funnel')}</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4 mb-8">
+        <h1 className="text-3xl font-bold text-gray-900">{t('Sales Funnel')}</h1>
+        <ViewScopeToggle scope={scope} onChange={setScope} />
+      </div>
 
       {/* Summary Stats */}
       {data && (
@@ -90,12 +243,12 @@ export default function FunnelPage() {
                   backgroundColor: isDark ? '#111827' : 'white',
                   border: `1px solid ${isDark ? '#374151' : '#e5e7eb'}`,
                   borderRadius: '8px',
-                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
+                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
                 }}
                 labelStyle={{
                   fontWeight: 600,
                   color: isDark ? '#f9fafb' : '#111827',
-                  marginBottom: '4px'
+                  marginBottom: '4px',
                 }}
               />
               <Bar
