@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
   authApi,
@@ -47,6 +48,25 @@ interface LeadsResponse {
 }
 
 type SortState = { key: SortKey | null; dir: 1 | -1 }
+type LeadStageDef = (typeof LEAD_STAGES)[number]
+
+const KANBAN_COLLAPSED_KEY = 'antleads.kanbanCollapsedStages'
+const KANBAN_HIDDEN_KEY = 'antleads.kanbanHiddenStages'
+const VALID_STAGE_VALUES = new Set<string>(LEAD_STAGES.map((stage) => stage.value))
+
+function readStageList(key: string): string[] {
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(
+      (value): value is string => typeof value === 'string' && VALID_STAGE_VALUES.has(value)
+    )
+  } catch {
+    return []
+  }
+}
 
 const stageColorVar = (stage: string): string => {
   const match = LEAD_STAGES.find((item) => item.value === stage)
@@ -60,6 +80,10 @@ export default function LeadsPage() {
   const [scope, setScope] = useViewScope()
   const [view, setView] = useViewLayout()
   const [search, setSearch] = useState('')
+  const [collapsedStages, setCollapsedStages] = useState<string[]>(() =>
+    readStageList(KANBAN_COLLAPSED_KEY)
+  )
+  const [hiddenStages, setHiddenStages] = useState<string[]>(() => readStageList(KANBAN_HIDDEN_KEY))
   const [openId, setOpenId] = useState<string | null>(null)
   const [activeCompanyKey, setActiveCompanyKey] = useState<string | null>(null)
   const [draggingId, setDraggingId] = useState<string | null>(null)
@@ -88,6 +112,22 @@ export default function LeadsPage() {
       // ignore storage errors
     }
   }, [search])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(KANBAN_COLLAPSED_KEY, JSON.stringify(collapsedStages))
+    } catch {
+      // ignore storage errors
+    }
+  }, [collapsedStages])
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(KANBAN_HIDDEN_KEY, JSON.stringify(hiddenStages))
+    } catch {
+      // ignore storage errors
+    }
+  }, [hiddenStages])
 
   const { data: currentUser } = useQuery<User>({
     queryKey: ['auth'],
@@ -324,6 +364,27 @@ export default function LeadsPage() {
   ).length
   const hasFilters = Boolean(search.trim())
   const activeLead = openId ? leads.find((lead) => lead.id === openId) ?? null : null
+  const visibleStages = LEAD_STAGES.filter((stage) => !hiddenStages.includes(stage.value))
+  const hiddenStageDefs = LEAD_STAGES.filter((stage) => hiddenStages.includes(stage.value))
+  const boardGridStyle = {
+    gridTemplateColumns: visibleStages
+      .map((stage) => (collapsedStages.includes(stage.value) ? '48px' : 'minmax(240px, 1fr)'))
+      .join(' '),
+  }
+  const toggleCollapse = (stage: string) => {
+    setCollapsedStages((current) =>
+      current.includes(stage) ? current.filter((value) => value !== stage) : [...current, stage]
+    )
+  }
+  const hideStage = (stage: string) => {
+    setHiddenStages((current) => (current.includes(stage) ? current : [...current, stage]))
+    setCollapsedStages((current) => current.filter((value) => value !== stage))
+    setDragOverStage(null)
+  }
+  const showStage = (stage: string) => {
+    setHiddenStages((current) => current.filter((value) => value !== stage))
+  }
+  const showAllStages = () => setHiddenStages([])
 
   const handleSort = (key: SortKey) => {
     setSort((current) => {
@@ -412,8 +473,36 @@ export default function LeadsPage() {
         )}
 
         <main aria-busy={isLoading}>
+          {view === 'kanban' && hiddenStageDefs.length > 0 && (
+            <div className="lf-hidden-cols" role="region" aria-label={t('Hidden columns:')}>
+              <span className="lf-hidden-label">{t('Hidden columns:')}</span>
+              {hiddenStageDefs.map((stage) => (
+                <button
+                  key={stage.value}
+                  type="button"
+                  className="lf-hidden-chip"
+                  title={`${t('Show column')}: ${t(stage.value)}`}
+                  onClick={() => showStage(stage.value)}
+                >
+                  <Eye size={12} aria-hidden="true" />
+                  {t(stage.value)}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="lf-hidden-chip lf-hidden-all"
+                onClick={showAllStages}
+              >
+                {t('Show all')}
+              </button>
+            </div>
+          )}
           {isLoading ? (
             <LeadsSkeleton view={view} />
+          ) : view === 'kanban' && visibleStages.length === 0 ? (
+            <div className="lf-empty-state">
+              <p>{t('All columns are hidden')}</p>
+            </div>
           ) : scope === 'companies' ? (
             companyViewsAll.length === 0 ? (
               <div className="lf-empty-state">
@@ -430,6 +519,11 @@ export default function LeadsPage() {
                 persistedCompanies={persistedCompanies}
                 onOpenCompany={setActiveCompanyKey}
                 onChangeStage={moveCompany}
+                stages={visibleStages}
+                collapsedStages={collapsedStages}
+                onToggleCollapse={toggleCollapse}
+                onHideStage={hideStage}
+                gridStyle={boardGridStyle}
               />
             ) : (
               <div className="lf-tbl">
@@ -523,14 +617,15 @@ export default function LeadsPage() {
                 <p>{t('No leads match these filters')}</p>
               </div>
             ) : (
-              <div className="lf-board">
-                {LEAD_STAGES.map((stage) => {
+              <div className="lf-board" style={boardGridStyle}>
+                {visibleStages.map((stage) => {
                   const items = filteredLeads.filter((lead) => lead.stage === stage.value)
                   const sum = items.reduce((total, lead) => total + (lead.estimated_value ?? 0), 0)
+                  const collapsed = collapsedStages.includes(stage.value)
                   return (
                     <section
                       key={stage.value}
-                      className={`lf-col${dragOverStage === stage.value ? ' over' : ''}`}
+                      className={`lf-col${collapsed ? ' collapsed' : ''}${dragOverStage === stage.value ? ' over' : ''}`}
                       aria-label={t(stage.value)}
                       onDragOver={(event) => {
                         event.preventDefault()
@@ -549,19 +644,19 @@ export default function LeadsPage() {
                         if (id) void moveLead(id, stage.value)
                       }}
                     >
-                      <div className="lf-col-h">
-                        <h2>
-                          <span
-                            className="lf-dot"
-                            style={{ background: `var(${stage.colorVar})` }}
-                          />
-                          {t(stage.value)}
-                        </h2>
-                        <span className="lf-n">{items.length}</span>
-                      </div>
-                      <div className="lf-col-sum">{formatBRL(sum)}</div>
-                      {items.length ? (
-                        items.map((lead) => {
+                      <KanbanColumnHeader
+                        stage={stage}
+                        title={t(stage.value)}
+                        count={items.length}
+                        collapsed={collapsed}
+                        onToggleCollapse={() => toggleCollapse(stage.value)}
+                        onHide={() => hideStage(stage.value)}
+                      />
+                      {!collapsed && (
+                        <>
+                          <div className="lf-col-sum">{formatBRL(sum)}</div>
+                          {items.length ? (
+                            items.map((lead) => {
                           const late =
                             Boolean(lead.next_action_date) &&
                             (lead.next_action_date as string) < today &&
@@ -617,8 +712,10 @@ export default function LeadsPage() {
                             </div>
                           )
                         })
-                      ) : (
-                        <div className="lf-empty-col">{t('Drag a lead here')}</div>
+                          ) : (
+                            <div className="lf-empty-col">{t('Drag a lead here')}</div>
+                          )}
+                        </>
                       )}
                     </section>
                   )
@@ -776,30 +873,137 @@ export default function LeadsPage() {
   )
 }
 
+function KanbanColumnHeader({
+  stage,
+  title,
+  count,
+  collapsed,
+  onToggleCollapse,
+  onHide,
+}: {
+  stage: LeadStageDef
+  title: string
+  count: number
+  collapsed: boolean
+  onToggleCollapse: () => void
+  onHide: () => void
+}) {
+  const { t } = useTranslation()
+  const dot = (
+    <span className="lf-dot" style={{ background: `var(${stage.colorVar})` }} />
+  )
+
+  if (collapsed) {
+    return (
+      <div className="lf-col-collapsed">
+        <div className="lf-col-actions">
+          <button
+            type="button"
+            className="lf-col-icon"
+            onClick={onToggleCollapse}
+            aria-label={`${t('Expand column')}: ${title}`}
+            title={t('Expand column')}
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="lf-col-icon"
+            onClick={onHide}
+            aria-label={`${t('Hide column')}: ${title}`}
+            title={t('Hide column')}
+          >
+            <EyeOff size={14} aria-hidden="true" />
+          </button>
+        </div>
+        <button
+          type="button"
+          className="lf-col-collapsed-title"
+          onClick={onToggleCollapse}
+          aria-label={`${t('Expand column')}: ${title}`}
+          title={`${t('Expand column')}: ${title}`}
+        >
+          {dot}
+          <span className="lf-col-vert">{title}</span>
+          <span className="lf-n">{count}</span>
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <div className="lf-col-h">
+      <button
+        type="button"
+        className="lf-col-toggle"
+        onClick={onToggleCollapse}
+        aria-expanded="true"
+        aria-label={`${t('Collapse column')}: ${title}`}
+        title={`${t('Collapse column')}: ${title}`}
+      >
+        {dot}
+        <span className="lf-col-title">{title}</span>
+        <span className="lf-n">{count}</span>
+      </button>
+      <div className="lf-col-actions">
+        <button
+          type="button"
+          className="lf-col-icon"
+          onClick={onToggleCollapse}
+          aria-label={`${t('Collapse column')}: ${title}`}
+          title={t('Collapse column')}
+        >
+          <ChevronLeft size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="lf-col-icon"
+          onClick={onHide}
+          aria-label={`${t('Hide column')}: ${title}`}
+          title={t('Hide column')}
+        >
+          <EyeOff size={14} aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function CompanyKanban({
   companies,
   persistedCompanies,
   onOpenCompany,
   onChangeStage,
+  stages,
+  collapsedStages,
+  onToggleCollapse,
+  onHideStage,
+  gridStyle,
 }: {
   companies: CompanyView[]
   persistedCompanies: Map<string, CompanySummary>
   onOpenCompany: (key: string) => void
   onChangeStage: (companyKey: string, stage: string) => void | Promise<void>
+  stages: readonly LeadStageDef[]
+  collapsedStages: string[]
+  onToggleCollapse: (stage: string) => void
+  onHideStage: (stage: string) => void
+  gridStyle: React.CSSProperties
 }) {
   const { t } = useTranslation()
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
 
   return (
-    <div className="lf-board">
-      {LEAD_STAGES.map((stage) => {
+    <div className="lf-board" style={gridStyle}>
+      {stages.map((stage) => {
         const items = companies.filter((company) => company.stage === stage.value)
         const sum = items.reduce((total, company) => total + company.estimatedValue, 0)
+        const collapsed = collapsedStages.includes(stage.value)
         return (
           <section
             key={stage.value}
-            className={`lf-col${dragOverStage === stage.value ? ' over' : ''}`}
+            className={`lf-col${collapsed ? ' collapsed' : ''}${dragOverStage === stage.value ? ' over' : ''}`}
             aria-label={t(stage.value)}
             onDragOver={(event) => {
               if (!draggingKey) return
@@ -819,91 +1023,93 @@ function CompanyKanban({
               if (key) void onChangeStage(key, stage.value)
             }}
           >
-            <div className="lf-col-h">
-              <h2>
-                <span
-                  className="lf-dot"
-                  style={{ background: `var(${stage.colorVar})` }}
-                />
-                {t(stage.value)}
-              </h2>
-              <span className="lf-n">{items.length}</span>
-            </div>
-            <div className="lf-col-sum">{formatBRL(sum)}</div>
-            {items.length ? (
-              items.map((company) => {
-                const persisted = company.companyId
-                  ? persistedCompanies.get(company.companyId)
-                  : undefined
-                const draggable = Boolean(company.companyId)
-                return (
-                  <article
-                    key={company.key}
-                    className={`lf-card lf-company-card${draggingKey === company.key ? ' dragging' : ''}`}
-                    draggable={draggable}
-                    tabIndex={0}
-                    role="button"
-                    aria-label={company.isNoCompany ? t('No company') : company.name}
-                    onClick={() => onOpenCompany(company.key)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault()
-                        onOpenCompany(company.key)
-                      }
-                    }}
-                    onDragStart={(event) => {
-                      if (!draggable) {
-                        event.preventDefault()
-                        return
-                      }
-                      setDraggingKey(company.key)
-                      event.dataTransfer.setData('text/plain', company.key)
-                      event.dataTransfer.effectAllowed = 'move'
-                    }}
-                    onDragEnd={() => {
-                      setDraggingKey(null)
-                      setDragOverStage(null)
-                    }}
-                  >
-                    <div className="lf-row">
-                      <span className="lf-t">
-                        {company.isNoCompany ? t('No company') : company.name}
-                      </span>
-                      <span className="lf-n">{company.contacts.length}</span>
-                    </div>
-                    {company.hasDivergentStages && (
-                      <div className="lf-warn lf-hint">{t('Divergent stages')}</div>
-                    )}
-                    {company.needsReview && (
-                      <div className="lf-warn lf-hint">{t('Needs review')}</div>
-                    )}
-                    <div className="lf-c">
-                      {company.owners.length ? company.owners.join(', ') : t('Unassigned')}
-                    </div>
-                    <div className="lf-row">
-                      <span className="lf-val">{formatBRL(company.estimatedValue)}</span>
-                      <span className="lf-next">
-                        {company.nextActionDate
-                          ? formatDateBR(company.nextActionDate)
-                          : t('No action')}
-                      </span>
-                    </div>
-                    {company.nextMessage && (
-                      <div className="lf-c lf-company-msg" title={company.nextMessage}>
-                        {company.nextMessage}
-                      </div>
-                    )}
-                    <div className="lf-c">
-                      {t('Next touch')}:{' '}
-                      {persisted?.next_touch_date
-                        ? formatDateBR(persisted.next_touch_date)
-                        : '—'}
-                    </div>
-                  </article>
-                )
-              })
-            ) : (
-              <div className="lf-empty-col">{t('Drag a company here')}</div>
+            <KanbanColumnHeader
+              stage={stage}
+              title={t(stage.value)}
+              count={items.length}
+              collapsed={collapsed}
+              onToggleCollapse={() => onToggleCollapse(stage.value)}
+              onHide={() => onHideStage(stage.value)}
+            />
+            {!collapsed && (
+              <>
+                <div className="lf-col-sum">{formatBRL(sum)}</div>
+                {items.length ? (
+                  items.map((company) => {
+                    const persisted = company.companyId
+                      ? persistedCompanies.get(company.companyId)
+                      : undefined
+                    const draggable = Boolean(company.companyId)
+                    return (
+                      <article
+                        key={company.key}
+                        className={`lf-card lf-company-card${draggingKey === company.key ? ' dragging' : ''}`}
+                        draggable={draggable}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={company.isNoCompany ? t('No company') : company.name}
+                        onClick={() => onOpenCompany(company.key)}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault()
+                            onOpenCompany(company.key)
+                          }
+                        }}
+                        onDragStart={(event) => {
+                          if (!draggable) {
+                            event.preventDefault()
+                            return
+                          }
+                          setDraggingKey(company.key)
+                          event.dataTransfer.setData('text/plain', company.key)
+                          event.dataTransfer.effectAllowed = 'move'
+                        }}
+                        onDragEnd={() => {
+                          setDraggingKey(null)
+                          setDragOverStage(null)
+                        }}
+                      >
+                        <div className="lf-row">
+                          <span className="lf-t">
+                            {company.isNoCompany ? t('No company') : company.name}
+                          </span>
+                          <span className="lf-n">{company.contacts.length}</span>
+                        </div>
+                        {company.hasDivergentStages && (
+                          <div className="lf-warn lf-hint">{t('Divergent stages')}</div>
+                        )}
+                        {company.needsReview && (
+                          <div className="lf-warn lf-hint">{t('Needs review')}</div>
+                        )}
+                        <div className="lf-c">
+                          {company.owners.length ? company.owners.join(', ') : t('Unassigned')}
+                        </div>
+                        <div className="lf-row">
+                          <span className="lf-val">{formatBRL(company.estimatedValue)}</span>
+                          <span className="lf-next">
+                            {company.nextActionDate
+                              ? formatDateBR(company.nextActionDate)
+                              : t('No action')}
+                          </span>
+                        </div>
+                        {company.nextMessage && (
+                          <div className="lf-c lf-company-msg" title={company.nextMessage}>
+                            {company.nextMessage}
+                          </div>
+                        )}
+                        <div className="lf-c">
+                          {t('Next touch')}:{' '}
+                          {persisted?.next_touch_date
+                            ? formatDateBR(persisted.next_touch_date)
+                            : '—'}
+                        </div>
+                      </article>
+                    )
+                  })
+                ) : (
+                  <div className="lf-empty-col">{t('Drag a company here')}</div>
+                )}
+              </>
             )}
           </section>
         )

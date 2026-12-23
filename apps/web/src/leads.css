@@ -271,11 +271,149 @@
   gap: 7px;
 }
 
+.lf-col.collapsed {
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.lf-page .lf-col-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lf-fg);
+  font: 600 13px var(--lf-font-display);
+  text-align: left;
+}
+
+.lf-page .lf-col-toggle:hover {
+  border: 0;
+  background: var(--lf-panel);
+}
+
+.lf-col-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lf-col-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.lf-page .lf-col-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lf-muted);
+}
+
+.lf-page .lf-col-icon:hover {
+  border-color: var(--lf-line);
+  background: var(--lf-panel);
+  color: var(--lf-fg);
+}
+
+.lf-col-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  min-height: 140px;
+}
+
+.lf-col-collapsed .lf-col-actions {
+  flex-direction: column;
+}
+
+.lf-page .lf-col-collapsed-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  width: 100%;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lf-fg);
+}
+
+.lf-page .lf-col-collapsed-title:hover {
+  border: 0;
+  background: var(--lf-panel);
+}
+
+.lf-col-vert {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  color: var(--lf-muted);
+  font: 600 12px var(--lf-font-display);
+  white-space: nowrap;
+}
+
 .lf-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
   display: inline-block;
+  flex: 0 0 auto;
+}
+
+.lf-hidden-cols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--lf-panel);
+  border: 1px dashed var(--lf-line);
+  border-radius: 10px;
+  color: var(--lf-muted);
+  font-size: 12px;
+}
+
+.lf-hidden-label {
+  color: var(--lf-fg);
+  font-weight: 600;
+}
+
+.lf-page .lf-hidden-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid var(--lf-line);
+  border-radius: 999px;
+  background: var(--lf-panel-2);
+  color: var(--lf-fg);
+  font-size: 12px;
+}
+
+.lf-page .lf-hidden-chip:hover {
+  border-color: var(--lf-accent);
+}
+
+.lf-page .lf-hidden-all {
+  background: transparent;
+  color: var(--lf-muted);
 }
 
 .lf-n {
