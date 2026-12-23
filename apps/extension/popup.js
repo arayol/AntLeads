@@ -8,6 +8,11 @@ const els = {
   sync: document.getElementById('sync'),
   capture: document.getElementById('capture'),
   captureContact: document.getElementById('capture-contact'),
+  captureBatch: document.getElementById('capture-batch'),
+  batchCard: document.getElementById('batch-card'),
+  batchStatus: document.getElementById('batch-status'),
+  batchDetail: document.getElementById('batch-detail'),
+  stopBatch: document.getElementById('stop-batch'),
   contactCard: document.getElementById('contact-card'),
   contactLead: document.getElementById('contact-lead'),
   contactPreview: document.getElementById('contact-preview'),
@@ -284,6 +289,66 @@ els.applyContact.addEventListener('click', async () => {
   });
 });
 
+function renderBatchState(state) {
+  if (!state) {
+    els.batchCard.hidden = true;
+    els.captureBatch.disabled = false;
+    return;
+  }
+  els.batchCard.hidden = false;
+  const progress = state.total ? `${state.processed}/${state.total}` : 'consultando...';
+  const counts = `E-mail/telefone preenchidos: ${state.filled ?? 0} · Sem dados: ${
+    state.noData ?? 0
+  } · Falhas: ${state.failed ?? 0}`;
+  if (state.running) {
+    els.batchStatus.textContent = `Capturando ${progress}${
+      state.current ? ` · Perfil atual: ${state.current}` : ''
+    }`;
+    els.batchDetail.textContent = state.lastDetail ? `${counts} · ${state.lastDetail}` : counts;
+    els.stopBatch.hidden = false;
+    els.captureBatch.disabled = true;
+  } else {
+    els.batchStatus.textContent = `${
+      state.canceled ? 'Captura interrompida' : 'Captura concluída'
+    } (${progress})`;
+    els.batchDetail.textContent = counts;
+    els.stopBatch.hidden = true;
+    els.captureBatch.disabled = false;
+  }
+}
+
+async function refreshBatchState() {
+  try {
+    const response = await sendMessage({ type: 'GET_CONTACT_BATCH_STATE' });
+    renderBatchState(response.state || null);
+  } catch {
+    /* ignore background temporarily unavailable */
+  }
+}
+
+els.captureBatch.addEventListener('click', async () => {
+  await withButton(els.captureBatch, async () => {
+    showMessage('Iniciando captura em lote dos leads sem e-mail/telefone...');
+    const response = await sendMessage({ type: 'START_CONTACT_BATCH', limit: 25 });
+    renderBatchState(response.state || null);
+    showMessage(
+      'Captura em lote iniciada. Você pode fechar o popup; o progresso continua em segundo plano.',
+      'success'
+    );
+  });
+  await refreshBatchState();
+});
+
+els.stopBatch.addEventListener('click', async () => {
+  try {
+    await sendMessage({ type: 'STOP_CONTACT_BATCH' });
+    showMessage('Parada solicitada: a captura para após o perfil atual.', 'success');
+    await refreshBatchState();
+  } catch (error) {
+    showMessage(error.message, 'error');
+  }
+});
+
 els.poll.addEventListener('click', async () => {
   await withButton(els.poll, async () => {
     showMessage('Processando fila...');
@@ -300,4 +365,8 @@ els.poll.addEventListener('click', async () => {
 });
 
 refreshState().then(() => refreshRemoteStatus());
-setInterval(() => refreshState(), 5000);
+refreshBatchState();
+setInterval(() => {
+  refreshState();
+  refreshBatchState();
+}, 3000);

@@ -108,6 +108,11 @@ criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ati
 7. Também funciona com a página `/in/<slug>/overlay/contact-info/` já aberta. Se o lead
    ainda tiver URL antiga (`/in/ACoAA...`) ou nome com texto de presença, o backend tenta
    um match único por nome e mostra `Nome`/`LinkedIn` na prévia para correção ao aplicar.
+8. **Captura em lote:** o botão “Capturar em lote (e-mail/telefone)” no popup consulta
+   `/profile/contact/targets`, visita até 25 perfis em sequência (com pausa aleatória de
+   2,5–4 s) e aplica automaticamente apenas e-mail/telefone/site/endereço que estiverem
+   vazios (`apply=true&only_missing=true`). O progresso fica salvo no navegador e pode ser
+   interrompido pelo popup; perfis sem dados visíveis contam como “sem dados”.
 
 ### 5. Convites de conexão
 
@@ -159,7 +164,8 @@ Prefixo: `/api/v1/linkedin`. Aceita sessão do dashboard ou `Authorization: Bear
 | POST | `/discoveries/{id}/import` | linkedin:write | Importa como lead |
 | POST | `/discoveries/{id}/dismiss` | linkedin:write | Dispensa perfil |
 | POST | `/discoveries/{id}/invite` | linkedin:write | Importa e enfileira convite |
-| POST | `/profile/contact` | linkedin:write | Captura (prévia) e, com `apply=true`, aplica dados de contato visíveis de um perfil |
+| GET | `/profile/contact/targets` | linkedin:read | Lista leads com URL do LinkedIn sem e-mail e/ou telefone |
+| POST | `/profile/contact` | linkedin:write | Captura (prévia) e, com `apply=true`, aplica dados de contato visíveis de um perfil; `only_missing=true` preenche apenas campos vazios |
 
 Exemplo de `POST /actions` para mensagem:
 

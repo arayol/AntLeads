@@ -163,6 +163,7 @@ class LinkedInProfileContactRequest(BaseModel):
     websites: list[str] = Field(default_factory=list, max_length=20)
     address: str | None = Field(default=None, max_length=500)
     apply: bool = False
+    only_missing: bool = False
 
     @field_validator("profile_url", mode="after")
     @classmethod

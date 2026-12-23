@@ -275,6 +275,16 @@ async def dismiss_discovery(
     return linkedin_service.serialize_candidate(candidate)
 
 
+@router.get("/profile/contact/targets")
+async def list_profile_contact_targets(
+    limit: int = Query(25, ge=1, le=100),
+    user: UserORM = Depends(get_linkedin_reader),
+    db: AsyncSession = Depends(get_db),
+):
+    """List leads with a LinkedIn URL that are missing email and/or phone."""
+    return await linkedin_service.list_contact_capture_targets(db, user, limit=limit)
+
+
 @router.post("/profile/contact", response_model=LinkedInProfileContactResponse)
 async def capture_profile_contact(
     payload: LinkedInProfileContactRequest,

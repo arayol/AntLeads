@@ -701,6 +701,48 @@ async def test_profile_contact_matches_by_name_and_fixes_corrupt_name_and_url(db
     )
 
 
+@pytest.mark.asyncio
+async def test_contact_capture_targets_and_only_missing_updates(db):
+    user = await _user(db)
+    both_missing = await _lead(db, url="https://www.linkedin.com/in/both-missing", name="Ana")
+    phone_missing = await _lead(
+        db, url="https://www.linkedin.com/in/phone-missing", name="Bruno"
+    )
+    phone_missing.contact_info = {**phone_missing.contact_info, "email": "bruno@old.com"}
+    complete = await _lead(db, url="https://www.linkedin.com/in/complete", name="Carla")
+    complete.contact_info = {
+        **complete.contact_info,
+        "email": "carla@example.com",
+        "phone": "+55 11 98888-7777",
+    }
+    await _lead(db, url=None, name="Sem URL", degree=None)
+    await db.flush()
+
+    listing = await service.list_contact_capture_targets(db, user, limit=10)
+    assert listing["total"] == 2
+    assert [item["name"] for item in listing["targets"]] == ["Ana", "Bruno"]
+    assert listing["targets"][0]["missing"] == ["email", "phone"]
+    assert listing["targets"][1]["missing"] == ["phone"]
+
+    result = await service.capture_profile_contact(
+        db,
+        user,
+        LinkedInProfileContactRequest(
+            profile_url="https://www.linkedin.com/in/phone-missing",
+            name="Bruno",
+            emails=["bruno@new.com"],
+            phones=["+55 11 90000-1111"],
+            apply=True,
+            only_missing=True,
+        ),
+    )
+    assert result["matched"] is True
+    assert result["updated_fields"] == ["phone"]
+    assert phone_missing.contact_info["email"] == "bruno@old.com"
+    assert phone_missing.contact_info["phone"] == "+55 11 90000-1111"
+    assert both_missing.contact_info.get("email") is None
+
+
 async def _find_lead(session, url):
     from sqlalchemy import select
 

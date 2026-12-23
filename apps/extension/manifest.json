@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "uPlay Leads LinkedIn Bridge",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Conecta o LinkedIn já logado no seu navegador ao uPlay Leads: sincroniza conversas, atualiza o pipeline e executa mensagens/convites aprovados.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [

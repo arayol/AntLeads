@@ -51,11 +51,15 @@
       <button id="capture-contact" type="button" class="wide">
         Capturar dados do perfil
       </button>
+      <button id="capture-batch" type="button" class="wide primary">
+        Capturar em lote (e-mail/telefone)
+      </button>
       <button id="poll" type="button" class="wide">Processar fila agora</button>
       <p class="hint">
         A captura lê a aba ativa de busca de pessoas do LinkedIn. A sincronização abre uma aba de
         trabalho do LinkedIn (pode ficar em segundo plano). Para dados de contato, abra o perfil
-        do LinkedIn na aba ativa e use “Capturar dados do perfil”.
+        do LinkedIn na aba ativa e use “Capturar dados do perfil”. A captura em lote abre até 25
+        perfis de leads sem e-mail/telefone e preenche somente os campos que estiverem vazios.
       </p>
     </section>
 
@@ -72,6 +76,13 @@
     <section class="card" id="remote-card" hidden>
       <h2>Status no uPlay Leads</h2>
       <div id="remote-status" class="status-grid"></div>
+    </section>
+
+    <section class="card" id="batch-card" hidden>
+      <h2>Captura em lote</h2>
+      <p id="batch-status" class="hint"></p>
+      <p id="batch-detail" class="hint"></p>
+      <button id="stop-batch" type="button" class="wide" hidden>Parar captura em lote</button>
     </section>
 
     <section class="card">

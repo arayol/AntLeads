@@ -725,7 +725,24 @@
     let modal = null;
     let openedByUs = false;
     if (isOverlayPage) {
+      const overlayRoot = await waitFor(() => {
+        const root = findContactInfoModal() || document.querySelector('main') || document.body;
+        if (!root) return null;
+        const text = textOf(root);
+        if (text.length < 20) return null;
+        const extracted = extractContactInfo(root);
+        if (
+          extracted.emails.length ||
+          extracted.phones.length ||
+          extracted.websites.length ||
+          extracted.address
+        ) {
+          return root;
+        }
+        return null;
+      }, 6000);
       modal =
+        overlayRoot ||
         findContactInfoModal() ||
         document.querySelector('main') ||
         document.body;

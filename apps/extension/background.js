@@ -12,6 +12,8 @@ const DEFAULTS = {
   lastHeartbeatAt: null,
   workTabId: null,
   logs: [],
+  batchStopRequested: false,
+  contactBatchState: null,
 };
 const MAX_LOG_ENTRIES = 30;
 const SYNC_MAX_CONVERSATIONS = 25;
@@ -19,6 +21,7 @@ const POLL_ALARM = 'antleads-poll';
 const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
 let workChain = Promise.resolve();
+let batchPromise = null;
 
 function withWorkLock(task) {
   const run = workChain.then(task, task);
@@ -104,7 +107,8 @@ function samePath(a, b) {
   try {
     const left = new URL(a);
     const right = new URL(b);
-    return left.origin === right.origin && left.pathname === right.pathname;
+    const normalize = (pathname) => pathname.replace(/\/+$/, '') || '/';
+    return left.origin === right.origin && normalize(left.pathname) === normalize(right.pathname);
   } catch {
     return a === b;
   }
@@ -429,6 +433,115 @@ async function captureProfileContact() {
   return { result, payload };
 }
 
+async function setContactBatchState(state) {
+  await chrome.storage.local.set({ contactBatchState: state });
+  return state;
+}
+
+async function runContactBatch(maxProfiles = 25) {
+  const state = {
+    running: true,
+    total: 0,
+    processed: 0,
+    filled: 0,
+    updated: 0,
+    noData: 0,
+    failed: 0,
+    current: '',
+    startedAt: new Date().toISOString(),
+    finishedAt: null,
+    canceled: false,
+    lastDetail: '',
+    errors: [],
+  };
+  try {
+    const limit = Math.max(1, Math.min(Number(maxProfiles) || 25, 100));
+    const data = await apiRequest(`/linkedin/profile/contact/targets?limit=${limit}`);
+    const targets = data?.targets || [];
+    state.total = targets.length;
+    if (!targets.length) {
+      await addLog('Captura em lote: nenhum lead com e-mail/telefone faltando.');
+      return state;
+    }
+    await setContactBatchState(state);
+    const tabId = await ensureWorkTab();
+    for (const target of targets) {
+      const stop = await chrome.storage.local.get({ batchStopRequested: false });
+      if (stop.batchStopRequested) {
+        state.canceled = true;
+        break;
+      }
+      state.current = target.name || target.lead_id;
+      state.lastDetail = '';
+      await setContactBatchState(state);
+      try {
+        const base = String(target.linkedin_url || '').replace(/\/+$/, '');
+        const overlayUrl = `${base}/overlay/contact-info/`;
+        await navigateAndWait(tabId, overlayUrl);
+        const captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 20000);
+        if (!captured || !captured.ok) {
+          throw new Error(captured?.detail || 'Não foi possível ler Dados de contato.');
+        }
+        const result = await apiRequest('/linkedin/profile/contact', {
+          method: 'POST',
+          body: {
+            profile_url: captured.profile_url || target.linkedin_url,
+            name: captured.name || target.name || null,
+            headline: captured.headline || null,
+            emails: captured.emails || [],
+            phones: captured.phones || [],
+            websites: captured.websites || [],
+            address: captured.address || null,
+            apply: true,
+            only_missing: true,
+          },
+        });
+        if (!result?.matched) {
+          throw new Error(result?.detail || 'Lead não encontrado para este perfil.');
+        }
+        const updated = result.updated_fields || [];
+        if (updated.length) state.updated += 1;
+        if (updated.some((field) => field === 'email' || field === 'phone')) {
+          state.filled += 1;
+        } else {
+          state.noData += 1;
+        }
+        state.lastDetail =
+          result.detail ||
+          (updated.length ? `Atualizado: ${updated.join(', ')}` : 'Nenhum dado novo');
+      } catch (error) {
+        const detail = String(error?.message || error);
+        state.failed += 1;
+        state.errors = [...state.errors.slice(-19), `${target.name}: ${detail}`];
+        state.lastDetail = detail;
+        if (/Sessão do LinkedIn não autenticada|checkpoint|authwall|login/i.test(detail)) {
+          state.processed += 1;
+          state.canceled = true;
+          await setContactBatchState(state);
+          break;
+        }
+      }
+      state.processed += 1;
+      await setContactBatchState(state);
+      await sleep(2500 + Math.random() * 1500);
+    }
+  } catch (error) {
+    state.lastDetail = String(error?.message || error);
+    state.errors = [...state.errors.slice(-19), state.lastDetail];
+  } finally {
+    state.running = false;
+    state.current = '';
+    state.finishedAt = new Date().toISOString();
+    await setContactBatchState(state);
+    await addLog(
+      `Captura em lote ${state.canceled ? 'interrompida' : 'concluída'}: ` +
+        `${state.processed}/${state.total} perfis, ${state.filled} com e-mail/telefone, ` +
+        `${state.noData} sem dados novos, ${state.failed} falha(s).`
+    );
+  }
+  return state;
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== POLL_ALARM) return;
   await heartbeat();
@@ -555,6 +668,54 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }.`
       );
       return { result };
+    });
+  }
+  if (message.type === 'START_CONTACT_BATCH') {
+    return respond(async () => {
+      if (batchPromise) {
+        throw new Error('Já existe uma captura em lote em andamento.');
+      }
+      const pending = await chrome.storage.local.get({ contactBatchState: null });
+      if (pending.contactBatchState?.running) {
+        // A fresh service worker can safely replace a stale "running" marker.
+        await setContactBatchState({ ...pending.contactBatchState, running: false });
+      }
+      await chrome.storage.local.set({ batchStopRequested: false });
+      const initialState = {
+        running: true,
+        total: 0,
+        processed: 0,
+        filled: 0,
+        updated: 0,
+        noData: 0,
+        failed: 0,
+        current: 'Consultando leads...',
+        startedAt: new Date().toISOString(),
+        finishedAt: null,
+        canceled: false,
+        lastDetail: '',
+        errors: [],
+      };
+      await setContactBatchState(initialState);
+      const limit = Math.max(1, Math.min(Number(message.limit) || 25, 100));
+      batchPromise = withWorkLock(() => runContactBatch(limit))
+        .catch(() => null)
+        .finally(() => {
+          batchPromise = null;
+        });
+      return { started: true, state: initialState };
+    });
+  }
+  if (message.type === 'STOP_CONTACT_BATCH') {
+    return respond(async () => {
+      await chrome.storage.local.set({ batchStopRequested: true });
+      return { stopping: true };
+    });
+  }
+  if (message.type === 'GET_CONTACT_BATCH_STATE') {
+    return respond(async () => {
+      const stored = await chrome.storage.local.get({ contactBatchState: null });
+      return { state: stored.contactBatchState };
     });
   }
   if (message.type === 'CONTENT_SYNC') {

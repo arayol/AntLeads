@@ -1763,6 +1763,41 @@ def _clean_contact_values(values: list[str] | None, *, max_length: int = 500) ->
     return cleaned
 
 
+async def list_contact_capture_targets(
+    db: AsyncSession, user: UserORM, *, limit: int = 25
+) -> dict:
+    """Return leads with a LinkedIn URL missing either email or phone."""
+    rows = await db.execute(select(LeadORM).order_by(LeadORM.created_at))
+    targets: list[dict] = []
+    for lead in rows.scalars().all():
+        info = lead.contact_info or {}
+        url = canonical_linkedin_profile_url(info.get("linkedin"))
+        if not url or "linkedin.com/in/" not in url:
+            continue
+        email = str(info.get("email") or "").strip()
+        phone = str(info.get("phone") or "").strip()
+        missing: list[str] = []
+        if not email:
+            missing.append("email")
+        if not phone:
+            missing.append("phone")
+        if not missing:
+            continue
+        targets.append(
+            {
+                "lead_id": str(lead.id),
+                "name": lead.name,
+                "linkedin_url": url,
+                "missing": missing,
+                "has_email": bool(email),
+                "has_phone": bool(phone),
+            }
+        )
+    targets.sort(key=lambda item: (-len(item["missing"]), (item["name"] or "").casefold()))
+    total = len(targets)
+    return {"total": total, "targets": targets[: max(1, min(limit, 100))]}
+
+
 async def capture_profile_contact(
     db: AsyncSession, user: UserORM, payload: LinkedInProfileContactRequest
 ) -> dict:
@@ -1817,7 +1852,9 @@ async def capture_profile_contact(
     info = lead.contact_info or {}
     fields: list[dict] = []
     updates: dict[str, str] = {}
-    if captured_name and (lead.name or "").strip() != captured_name:
+    name_changed = bool(captured_name and (lead.name or "").strip() != captured_name)
+    name_corrupt = bool(_PRESENCE_SUFFIX_RE.search(lead.name or ""))
+    if name_changed and (not payload.only_missing or name_corrupt or match_method == "name"):
         fields.append(
             {
                 "field": "name",
@@ -1854,7 +1891,9 @@ async def capture_profile_contact(
             continue
         current = info.get(field)
         current_text = str(current).strip() if current not in (None, "") else None
-        changed = current_text != value
+        changed = current_text != value and (not payload.only_missing or current_text is None)
+        if payload.only_missing and current_text is not None:
+            continue
         fields.append(
             {
                 "field": field,
