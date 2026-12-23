@@ -148,13 +148,13 @@ function AppContent() {
               justifyContent: 'center',
               gap: '10px',
               minWidth: 0,
-              maxWidth: collapsed ? '44px' : '140px',
+              maxWidth: collapsed ? '44px' : '156px',
             }}
           >
             {settings.logo_data_url ? (
               <img
                 src={settings.logo_data_url}
-                alt="AntLeads"
+                alt="uPlay Leads"
                 style={{
                   maxWidth: collapsed ? '36px' : '140px',
                   maxHeight: '36px',
@@ -180,7 +180,7 @@ function AppContent() {
                 </div>
                 {!collapsed && (
                   <h1 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--color-gray-900)', margin: 0 }}>
-                    AntLeads
+                    uPlay Leads
                   </h1>
                 )}
               </>

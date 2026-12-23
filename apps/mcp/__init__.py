@@ -1,1 +1,1 @@
-"""AntLeads MCP server package."""
+"""uPlay Leads MCP server package."""

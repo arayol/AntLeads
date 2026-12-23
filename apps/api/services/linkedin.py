@@ -1,6 +1,6 @@
 """LinkedIn browser-bridge integration service.
 
-The AntLeads backend never talks to LinkedIn directly. A Chrome/Edge extension running in the
+The uPlay Leads backend never talks to LinkedIn directly. A Chrome/Edge extension running in the
 user's logged-in browser reports conversations and executes queued actions. This module owns
 identity matching, deduplication, pipeline updates, rate limits and the guard that forbids
 messaging anyone outside the user's first-degree network.

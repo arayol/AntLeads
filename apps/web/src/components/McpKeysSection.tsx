@@ -7,7 +7,7 @@ import '../data-transfer.css'
 const TEXT = {
   title: 'Chaves de API do MCP',
   description:
-    'Gere chaves Bearer individuais para conectar Claude, Gemini ou outros clientes MCP ao seu AntLeads.',
+    'Gere chaves Bearer individuais para conectar Claude, Gemini ou outros clientes MCP ao seu uPlay Leads.',
   endpointLabel: 'Endpoint MCP',
   endpoint: 'https://lead.uplay.com.br/mcp',
   keysNotice:

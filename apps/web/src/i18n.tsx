@@ -53,7 +53,7 @@ const translations: Record<Language, Record<string, string>> = {
     Create: 'Criar',
     'Creating...': 'Criando...',
     Delete: 'Excluir',
-    'Manage who can access AntLeads': 'Gerencie quem pode acessar o AntLeads',
+    'Manage who can access uPlay Leads': 'Gerencie quem pode acessar o uPlay Leads',
     'New user': 'Novo usuário',
     Role: 'Perfil',
     Status: 'Status',
@@ -339,8 +339,8 @@ const translations: Record<Language, Record<string, string>> = {
     Data: 'Dados',
     Integrations: 'Integrações',
     MCP: 'MCP',
-    'Connect AntLeads to other tools and channels.':
-      'Conecte o AntLeads a outras ferramentas e canais.',
+    'Connect uPlay Leads to other tools and channels.':
+      'Conecte o uPlay Leads a outras ferramentas e canais.',
     'Lead capture widget': 'Widget de captura de leads',
     'Embeddable form to collect leads on any website.':
       'Formulário incorporável para capturar leads em qualquer site.',
@@ -359,10 +359,10 @@ const translations: Record<Language, Record<string, string>> = {
     'Back to leads': 'Voltar para Leads',
     'Import leads from a CSV or JSON file.': 'Importe leads a partir de um arquivo CSV ou JSON.',
     // Configuration
-    'Customize the AntLeads interface': 'Personalize a interface do AntLeads',
+    'Customize the uPlay Leads interface': 'Personalize a interface do uPlay Leads',
     Logo: 'Logotipo',
-    'Upload a logo to replace the icon and AntLeads text at the top of the sidebar.':
-      'Envie um logotipo para substituir o ícone e o texto AntLeads no topo da barra lateral.',
+    'Upload a logo to replace the icon and uPlay Leads text at the top of the sidebar.':
+      'Envie um logotipo para substituir o ícone e o texto uPlay Leads no topo da barra lateral.',
     'Recommended size: 128 × 128 px (square)': 'Tamanho recomendado: 128 × 128 px (quadrado)',
     'Maximum file size: 512 KB': 'Tamanho máximo: 512 KB',
     'Accepted formats: PNG, JPG, WebP': 'Formatos aceitos: PNG, JPG, WebP',
@@ -440,7 +440,7 @@ const translations: Record<Language, Record<string, string>> = {
     Create: 'Crear',
     'Creating...': 'Creando...',
     Delete: 'Eliminar',
-    'Manage who can access AntLeads': 'Gestiona quién puede acceder a AntLeads',
+    'Manage who can access uPlay Leads': 'Gestiona quién puede acceder a uPlay Leads',
     'New user': 'Nuevo usuario',
     Role: 'Rol',
     Status: 'Estado',
@@ -726,8 +726,8 @@ const translations: Record<Language, Record<string, string>> = {
     Data: 'Datos',
     Integrations: 'Integraciones',
     MCP: 'MCP',
-    'Connect AntLeads to other tools and channels.':
-      'Conecta AntLeads con otras herramientas y canales.',
+    'Connect uPlay Leads to other tools and channels.':
+      'Conecta uPlay Leads con otras herramientas y canales.',
     'Lead capture widget': 'Widget de captación de leads',
     'Embeddable form to collect leads on any website.':
       'Formulario integrable para captar leads en cualquier sitio web.',
@@ -746,10 +746,10 @@ const translations: Record<Language, Record<string, string>> = {
     'Back to leads': 'Volver a Leads',
     'Import leads from a CSV or JSON file.': 'Importa leads desde un archivo CSV o JSON.',
     // Configuration
-    'Customize the AntLeads interface': 'Personaliza la interfaz de AntLeads',
+    'Customize the uPlay Leads interface': 'Personaliza la interfaz de uPlay Leads',
     Logo: 'Logotipo',
-    'Upload a logo to replace the icon and AntLeads text at the top of the sidebar.':
-      'Sube un logotipo para reemplazar el ícono y el texto AntLeads en la parte superior de la barra lateral.',
+    'Upload a logo to replace the icon and uPlay Leads text at the top of the sidebar.':
+      'Sube un logotipo para reemplazar el ícono y el texto uPlay Leads en la parte superior de la barra lateral.',
     'Recommended size: 128 × 128 px (square)': 'Tamaño recomendado: 128 × 128 px (cuadrado)',
     'Maximum file size: 512 KB': 'Tamaño máximo: 512 KB',
     'Accepted formats: PNG, JPG, WebP': 'Formatos aceptados: PNG, JPG, WebP',

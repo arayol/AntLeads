@@ -141,7 +141,7 @@ async function ensureHostPermission(baseUrl) {
   try {
     origin = new URL(baseUrl).origin;
   } catch {
-    throw new Error('URL do AntLeads inválida.');
+    throw new Error('URL do uPlay Leads inválida.');
   }
   const origins = [`${origin}/*`];
   const hasPermission = await chrome.permissions.contains({ origins });
@@ -166,7 +166,7 @@ async function withButton(button, task) {
 els.save.addEventListener('click', async () => {
   await withButton(els.save, async () => {
     const baseUrl = els.baseUrl.value.trim().replace(/\/+$/, '');
-    if (!baseUrl) throw new Error('Informe a URL do AntLeads.');
+    if (!baseUrl) throw new Error('Informe a URL do uPlay Leads.');
     await ensureHostPermission(baseUrl);
     const payload = {
       type: 'SAVE_CONFIG',

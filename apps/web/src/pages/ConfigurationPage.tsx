@@ -114,7 +114,7 @@ export default function ConfigurationPage() {
     <div className="container mx-auto px-4 py-8" style={{ maxWidth: '1080px' }}>
       <h1 className="text-3xl font-bold text-gray-900">{t('Configuration')}</h1>
       <p style={{ color: 'var(--color-gray-500)', marginTop: '4px', marginBottom: '20px' }}>
-        {t('Customize the AntLeads interface')}
+        {t('Customize the uPlay Leads interface')}
       </p>
 
       <div className="config-tabs" role="tablist" aria-label={t('Configuration')}>
@@ -187,7 +187,7 @@ export default function ConfigurationPage() {
           {t('Logo')}
         </h2>
         <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginBottom: '16px' }}>
-          {t('Upload a logo to replace the icon and AntLeads text at the top of the sidebar.')}
+          {t('Upload a logo to replace the icon and uPlay Leads text at the top of the sidebar.')}
         </p>
 
         <div
@@ -205,7 +205,7 @@ export default function ConfigurationPage() {
           {settings.logo_data_url ? (
             <img
               src={settings.logo_data_url}
-              alt="AntLeads logo"
+              alt="uPlay Leads logo"
               style={{ maxWidth: '160px', maxHeight: '56px', objectFit: 'contain', display: 'block' }}
             />
           ) : (
@@ -223,7 +223,7 @@ export default function ConfigurationPage() {
               >
                 <TrendingUp size={22} color="var(--color-primary)" />
               </div>
-              <span style={{ fontWeight: 700, color: 'var(--color-gray-900)' }}>AntLeads</span>
+              <span style={{ fontWeight: 700, color: 'var(--color-gray-900)' }}>uPlay Leads</span>
             </div>
           )}
           <span style={{ fontSize: '13px', color: 'var(--color-gray-500)' }}>
@@ -365,7 +365,7 @@ export default function ConfigurationPage() {
           className="config-panel"
         >
           <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginBottom: '16px' }}>
-            {t('Connect AntLeads to other tools and channels.')}
+            {t('Connect uPlay Leads to other tools and channels.')}
           </p>
           <div className="config-integration-grid">
             <div className="card">

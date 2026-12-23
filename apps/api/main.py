@@ -1,4 +1,4 @@
-"""FastAPI application for AntLeads."""
+"""FastAPI application for uPlay Leads."""
 
 import re
 import secrets
@@ -133,7 +133,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="AntLeads API",
+    title="uPlay Leads API",
     description="AI-driven lead management and marketing automation system",
     version="0.1.0",
     lifespan=lifespan,
@@ -267,7 +267,7 @@ async def root():
     if index.exists():
         return FileResponse(index, headers=NO_CACHE_HEADERS)
     return {
-        "name": "AntLeads API",
+        "name": "uPlay Leads API",
         "version": "0.1.0",
         "status": "running",
     }

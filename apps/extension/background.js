@@ -1,5 +1,5 @@
-/* AntLeads LinkedIn Bridge service worker.
- * Polls the AntLeads outbox, executes one action at a time in a dedicated LinkedIn tab and
+/* uPlay Leads LinkedIn Bridge service worker.
+ * Polls the uPlay Leads outbox, executes one action at a time in a dedicated LinkedIn tab and
  * reports the result. Also syncs threads and discovered profiles when the user asks.
  */
 
@@ -46,7 +46,7 @@ async function addLog(message) {
 async function apiRequest(path, options = {}) {
   const config = await getConfig();
   if (!config.antleadsBaseUrl || !config.antleadsToken) {
-    throw new Error('Configure a URL do AntLeads e o token da extensão.');
+    throw new Error('Configure a URL do uPlay Leads e o token da extensão.');
   }
   const base = config.antleadsBaseUrl.replace(/\/+$/, '');
   const response = await fetch(`${base}/api/v1${path}`, {

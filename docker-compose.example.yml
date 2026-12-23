@@ -18,7 +18,7 @@ services:
       - --forwarded-allow-ips
       - "${UVICORN_FORWARDED_ALLOW_IPS:-127.0.0.1}"
     environment:
-      - APP_NAME=AntLeads
+      - APP_NAME=uPlay Leads
       - APP_ENV=production
       - DEBUG=false
       - PUBLIC_BASE_URL=https://antleads.example.com

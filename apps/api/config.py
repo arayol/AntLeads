@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # Application
-    APP_NAME: str = "AntLeads"
+    APP_NAME: str = "uPlay Leads"
     APP_ENV: str = "development"
     DEBUG: bool = False
     PUBLIC_BASE_URL: str = ""

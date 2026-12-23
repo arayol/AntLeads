@@ -1,4 +1,4 @@
-"""Tool logic for the AntLeads MCP server."""
+"""Tool logic for the uPlay Leads MCP server."""
 
 from datetime import date
 
@@ -593,7 +593,7 @@ def list_lead_options() -> dict:
             "aniversario": "short birthday text in contact_info.aniversario, e.g. '16 de outubro'",
             "proximaMensagem": "next outreach draft; alias next_message, max 2000 chars",
             "touches": "list of {type/channel, date, summary, text} appended to lead history",
-            "owner": "team user or responsible name already used in AntLeads",
+            "owner": "team user or responsible name already used in uPlay Leads",
             "tags": "list of strings",
             "decision_role": "one of decision_maker, influencer, user, other",
             "companies": "company negotiation fields are canonical; linked lead stage/owner/value/next action/next message are mirrored automatically",

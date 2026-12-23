@@ -843,10 +843,10 @@ export default function LinkedInPage() {
                 desenvolvedor e clique em “Carregar sem compactação”.
               </li>
               <li>
-                Selecione a pasta <code>apps/extension</code> do repositório AntLeads.
+                Selecione a pasta <code>apps/extension</code> do repositório uPlay Leads.
               </li>
               <li>
-                Abra o popup da extensão, informe a URL deste AntLeads e cole o token gerado
+                Abra o popup da extensão, informe a URL deste uPlay Leads e cole o token gerado
                 acima.
               </li>
               <li>

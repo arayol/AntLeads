@@ -1,4 +1,4 @@
-"""AntLeads MCP server (stdio and Streamable HTTP)."""
+"""uPlay Leads MCP server (stdio and Streamable HTTP)."""
 
 import asyncio
 import os
@@ -14,9 +14,9 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 
 mcp = MCPServer(
-    "AntLeads",
+    "uPlay Leads",
     instructions=(
-        "AntLeads company-centric CRM. Use list_companies/get_company for companies and their "
+        "uPlay Leads company-centric CRM. Use list_companies/get_company for companies and their "
         "contacts/timeline, create_company/update_company for canonical negotiation fields, "
         "add_company_contact/update_company_contact for decision roles, and add_company_touch for "
         "timeline touches. Legacy list_leads/get_lead/create_lead/update_lead/add_lead_interaction/"

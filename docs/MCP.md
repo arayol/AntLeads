@@ -1,13 +1,13 @@
-# AntLeads MCP Server
+# uPlay Leads MCP Server
 
 An MCP (Model Context Protocol) server that lets AI clients such as Claude Code,
-Claude Desktop and Gemini CLI read and update the AntLeads lead base.
+Claude Desktop and Gemini CLI read and update the uPlay Leads lead base.
 
 ## Architecture
 
 - **MCP server**: `apps/mcp/server.py` (official `mcp` Python SDK v2, `MCPServer`).
 - **REST client / tools**: `apps/mcp/client.py`, `apps/mcp/service.py`.
-- **Backend access**: the MCP server calls the AntLeads REST API using a scoped
+- **Backend access**: the MCP server calls the uPlay Leads REST API using a scoped
   API key (`MCP_API_KEY` on the backend, `ANTLEADS_API_KEY` on the MCP server).
   The API key only authorizes `/api/v1/leads*`, `/api/v1/companies*`,
   `/api/v1/tasks*`, `/api/v1/funnel*` and `/api/v1/automation*`; admin/data/auth
@@ -77,7 +77,7 @@ MCP service (`antleads-mcp`):
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `ANTLEADS_API_URL` | `http://127.0.0.1:8000` | Internal AntLeads API URL (`http://antleads:8000` in compose). |
+| `ANTLEADS_API_URL` | `http://127.0.0.1:8000` | Internal uPlay Leads API URL (`http://antleads:8000` in compose). |
 | `ANTLEADS_API_KEY` | empty | Must match backend `MCP_API_KEY`. |
 | `MCP_TRANSPORT` | `streamable-http` | `streamable-http` or `stdio`. |
 | `MCP_HOST` | `0.0.0.0` | Listen host for HTTP transport. |
@@ -223,7 +223,7 @@ Desktop) e confirme que o servidor `antleads` aparece com as ferramentas.
 Depois envie prompts como:
 
 ```text
-Use a ferramenta list_lead_options do AntLeads e liste as etapas e origens válidas.
+Use a ferramenta list_lead_options do uPlay Leads e liste as etapas e origens válidas.
 ```
 
 ```text

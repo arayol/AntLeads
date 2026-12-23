@@ -83,7 +83,7 @@ export default function UsersPage() {
         <div>
           <h1 className="text-3xl font-bold text-gray-900">{t('Users')}</h1>
           <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginTop: '4px' }}>
-            {t('Manage who can access AntLeads')}
+            {t('Manage who can access uPlay Leads')}
           </p>
         </div>
         <button

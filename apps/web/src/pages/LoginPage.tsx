@@ -66,7 +66,7 @@ export default function LoginPage() {
             <TrendingUp size={24} color="var(--color-primary)" />
           </div>
           <h1 style={{ fontSize: '22px', fontWeight: 700, color: 'var(--color-gray-900)', margin: 0 }}>
-            AntLeads
+            uPlay Leads
           </h1>
         </div>
         <p style={{ color: 'var(--color-gray-500)', fontSize: '14px', marginBottom: '24px' }}>

@@ -12,7 +12,7 @@
   const WIDGET_ID = currentScript.getAttribute('data-widget-id');
 
   if (!WIDGET_ID) {
-    console.error('AntLeads Widget: Missing data-widget-id attribute');
+    console.error('uPlay Leads Widget: Missing data-widget-id attribute');
     return;
   }
 
@@ -32,7 +32,7 @@
       config = await response.json();
       return config;
     } catch (error) {
-      console.error('AntLeads Widget:', error);
+      console.error('uPlay Leads Widget:', error);
       return null;
     }
   }
@@ -278,7 +278,7 @@
       }, 2000);
 
     } catch (error) {
-      console.error('AntLeads Widget submission error:', error);
+      console.error('uPlay Leads Widget submission error:', error);
       errorMessage.textContent = 'Something went wrong. Please try again.';
       errorMessage.style.display = 'block';
     } finally {
@@ -326,7 +326,7 @@
     // Load configuration
     config = await loadConfig();
     if (!config) {
-      console.error('AntLeads Widget: Failed to load configuration');
+      console.error('uPlay Leads Widget: Failed to load configuration');
       return;
     }
 

@@ -1,4 +1,4 @@
-/* AntLeads LinkedIn Bridge content script.
+/* uPlay Leads LinkedIn Bridge content script.
  * Runs inside the user's logged-in LinkedIn tab. It never stores credentials and never
  * calls LinkedIn APIs directly; it only reads the visible DOM and clicks the same controls
  * a human would use. Every outbound action still requires backend approval/claim.

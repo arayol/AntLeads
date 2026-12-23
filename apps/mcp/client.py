@@ -1,4 +1,4 @@
-"""Minimal AntLeads REST client used by the MCP server."""
+"""Minimal uPlay Leads REST client used by the MCP server."""
 
 import json
 import os
@@ -10,7 +10,7 @@ from typing import Any
 
 
 class AntLeadsError(RuntimeError):
-    """Raised when the AntLeads API returns an error."""
+    """Raised when the uPlay Leads API returns an error."""
 
     def __init__(self, message: str, status_code: int | None = None):
         super().__init__(message)
@@ -78,11 +78,11 @@ class AntLeadsClient:
             except json.JSONDecodeError:
                 pass
             raise AntLeadsError(
-                f"AntLeads API error ({exc.code}): {detail}", status_code=exc.code
+                f"uPlay Leads API error ({exc.code}): {detail}", status_code=exc.code
             ) from exc
         except urllib.error.URLError as exc:
             raise AntLeadsError(
-                f"Could not reach AntLeads API at {self.base_url}: {exc.reason}"
+                f"Could not reach uPlay Leads API at {self.base_url}: {exc.reason}"
             ) from exc
 
     def list_leads(

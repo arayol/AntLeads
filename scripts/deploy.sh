@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy AntLeads with secrets decrypted from SOPS on the operator workstation
+# Deploy uPlay Leads with secrets decrypted from SOPS on the operator workstation
 # and injected over SSH into a RAM-backed directory on the VPS (/run/antleads/secrets).
 # Requirements: sops, age identity available locally (SOPS_AGE_KEY_FILE), ssh + docker access.
 set -euo pipefail

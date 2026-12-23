@@ -1,7 +1,7 @@
 # Integração LinkedIn (LinkedIn Bridge)
 
-Integração do AntLeads com o LinkedIn usando o **navegador já logado do usuário**.
-Não há login, senha, cookie ou sessão do LinkedIn armazenados no AntLeads. A extensão
+Integração do uPlay Leads com o LinkedIn usando o **navegador já logado do usuário**.
+Não há login, senha, cookie ou sessão do LinkedIn armazenados no uPlay Leads. A extensão
 de navegador (Chrome/Edge, Manifest V3) lê o DOM das páginas que o usuário já acessa e
 executa apenas ações que o backend colocou na fila.
 
@@ -24,7 +24,7 @@ executa apenas ações que o backend colocou na fila.
 └──────────────────────────────────────────┬─────────────────────────────────┘
                                            │ HTTPS + token individual adk_...
                                            ▼
-┌────────────────────────────── AntLeads API ────────────────────────────────┐
+┌────────────────────────────── uPlay Leads API ──────────────────────────────┐
 │  /api/v1/linkedin/*                                                        │
 │    sync de conversas   →  dedupe/matching por URL do LinkedIn              │
 │    outbox de ações     →  guarda de 1º grau, limites, aprovação, idempotência│
@@ -183,7 +183,7 @@ Exemplo de `POST /actions` para mensagem:
 4. **Gere o token** em `/linkedin` → Configuração → “Gerar token da extensão”
    (escopos `linkedin:read`, `linkedin:write`). Também é possível gerar em
    Configuração → MCP escolhendo “Integração LinkedIn”.
-5. **Configure o popup**: URL do AntLeads (ex.: `https://lead.uplay.com.br`) e token.
+5. **Configure o popup**: URL do uPlay Leads (ex.: `https://lead.uplay.com.br`) e token.
    Para domínios diferentes dos já declarados no manifest, o Chrome pedirá permissão de
    acesso ao host.
 6. **Sincronize**: abra o LinkedIn em Mensagens e clique em “Sincronizar conversas” no

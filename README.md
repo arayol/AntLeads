@@ -1,14 +1,14 @@
-# 🐜 AntLeads
+# uPlay Leads
 
 **AI-driven lead management and marketing automation system**
 
-AntLeads is an intelligent marketing platform designed to help businesses generate, manage, and convert sales leads through AI-powered automation. The system combines lead scoring, customer journey tracking, embeddable widgets, and data analytics into a unified solution.
+uPlay Leads is an intelligent marketing platform designed to help businesses generate, manage, and convert sales leads through AI-powered automation. The system combines lead scoring, customer journey tracking, embeddable widgets, and data analytics into a unified solution.
 
 ---
 
 ## 🎯 Project Vision
 
-AntLeads aims to provide a complete marketing automation platform with:
+uPlay Leads aims to provide a complete marketing automation platform with:
 
 - **AI-Driven Intelligence**: Automated lead scoring, tagging, and prioritization
 - **Multi-Channel Lead Collection**: Web forms, widgets, ads, events, and imports
@@ -68,7 +68,7 @@ AntLeads aims to provide a complete marketing automation platform with:
 
 ## 🏗️ Architecture
 
-AntLeads follows a **modular monorepo** structure:
+uPlay Leads follows a **modular monorepo** structure:
 
 ```
 antleads/
@@ -408,5 +408,5 @@ For questions or support, please open an issue on GitHub.
 
 <div align="center">
   <p>Built with ❤️ for marketing automation</p>
-  <p>🐜 AntLeads - Smart leads, smarter business</p>
+  <p>uPlay Leads - Smart leads, smarter business</p>
 </div>

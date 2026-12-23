@@ -3,20 +3,20 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AntLeads LinkedIn Bridge</title>
+    <title>uPlay Leads LinkedIn Bridge</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header>
       <div>
-        <h1>AntLeads</h1>
+        <h1>uPlay Leads</h1>
         <p>LinkedIn Bridge</p>
       </div>
       <span id="connection-dot" class="dot" title="Status"></span>
     </header>
 
     <section class="card">
-      <label for="base-url">URL do AntLeads</label>
+      <label for="base-url">URL do uPlay Leads</label>
       <input id="base-url" type="url" placeholder="https://lead.uplay.com.br" />
 
       <label for="token">Token da extensão</label>
@@ -35,11 +35,11 @@
 
       <div class="row">
         <button id="save" class="primary" type="button">Salvar</button>
-        <button id="open-antleads" type="button">Abrir AntLeads</button>
+        <button id="open-antleads" type="button">Abrir uPlay Leads</button>
       </div>
       <p class="hint">
         Gere o token em <strong>Configuração → MCP</strong> (permissões LinkedIn) ou na página
-        LinkedIn do AntLeads. O token fica apenas neste navegador.
+        LinkedIn do uPlay Leads. O token fica apenas neste navegador.
       </p>
     </section>
 
@@ -70,7 +70,7 @@
     </section>
 
     <section class="card" id="remote-card" hidden>
-      <h2>Status no AntLeads</h2>
+      <h2>Status no uPlay Leads</h2>
       <div id="remote-status" class="status-grid"></div>
     </section>
 

@@ -1,6 +1,6 @@
 """LinkedIn browser-bridge endpoints.
 
-Authentication accepts either a logged-in AntLeads session (dashboard) or an individual
+Authentication accepts either a logged-in uPlay Leads session (dashboard) or an individual
 `adk_...` API key created with the `linkedin:read`/`linkedin:write` scopes (extension).
 """
 

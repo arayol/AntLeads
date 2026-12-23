@@ -6,7 +6,7 @@ Aceito (MVP).
 
 ## Contexto
 
-O AntLeads já registra o canal `linkedin` em leads, empresas e toques, mas não lê nem envia
+O uPlay Leads já registra o canal `linkedin` em leads, empresas e toques, mas não lê nem envia
 mensagens. O LinkedIn não oferece API pública de mensagens para contas comuns; as APIs de
 parceiro têm escopo restrito e aprovação própria. O usuário quer:
 
@@ -19,7 +19,7 @@ parceiro têm escopo restrito e aprovação própria. O usuário quer:
 ## Decisão
 
 Adotar uma **extensão de navegador (Chrome/Edge, Manifest V3)** chamada LinkedIn Bridge,
-com o AntLeads como backend de decisão:
+com o uPlay Leads como backend de decisão:
 
 1. A extensão é um executor/observador “burro”: lê o DOM das páginas de mensagens, busca e
    perfil, e executa ações de uma fila do backend. Ela não guarda cookies nem senhas do
@@ -33,7 +33,7 @@ com o AntLeads como backend de decisão:
 5. Perfis capturados na busca entram em uma tabela de staging (`linkedin_candidates`) e só
    viram leads por importação explícita (ou convite, que importa antes).
 6. Autenticação por token individual `adk_` com escopos `linkedin:read`/`linkedin:write`,
-   emitido pelo próprio AntLeads.
+   emitido pelo próprio uPlay Leads.
 
 ## Alternativas consideradas
 
@@ -48,7 +48,7 @@ com o AntLeads como backend de decisão:
   dependência externa; podem ser avaliadas no futuro, especialmente para volume maior e
   conformidade contratual. Não são necessárias para o MVP.
 - **Extensão + backend**: escolhida. Usa a sessão real do usuário, mantém os dados no
-  AntLeads e permite controles rígidos de rede/limites.
+  uPlay Leads e permite controles rígidos de rede/limites.
 
 ## Consequências
 
@@ -56,7 +56,7 @@ Positivas:
 
 - sem armazenamento de credenciais do LinkedIn no servidor;
 - leitura e envio usam a própria interface que o usuário já utiliza;
-- pipeline, histórico e governança ficam no AntLeads;
+- pipeline, histórico e governança ficam no uPlay Leads;
 - extensão pequena e substituível; backend testável sem LinkedIn.
 
 Negativas:
