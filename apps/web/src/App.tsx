@@ -11,6 +11,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Settings as SettingsIcon,
+  Linkedin,
 } from 'lucide-react'
 import Dashboard from './pages/Dashboard'
 import LeadsPage from './pages/LeadsPage'
@@ -20,6 +21,7 @@ import WidgetsPage from './pages/WidgetsPage'
 import UsersPage from './pages/UsersPage'
 import ConfigurationPage from './pages/ConfigurationPage'
 import ImportPage from './pages/ImportPage'
+import LinkedInPage from './pages/LinkedInPage'
 import LoginPage from './pages/LoginPage'
 import ChangePasswordModal from './components/ChangePasswordModal'
 import { SettingsProvider, useSettings } from './settings'
@@ -231,6 +233,9 @@ function AppContent() {
           <NavLink to="/funnel" icon={<TrendingUp size={18} />} collapsed={collapsed}>
             {t('Funnel')}
           </NavLink>
+          <NavLink to="/linkedin" icon={<Linkedin size={18} />} collapsed={collapsed}>
+            LinkedIn
+          </NavLink>
           {user.is_admin && (
             <NavLink to="/users" icon={<Shield size={18} />} collapsed={collapsed}>
               {t('Users')}
@@ -304,6 +309,7 @@ function AppContent() {
           {user.is_admin && <Route path="/users" element={<UsersPage />} />}
           <Route path="/configuration" element={<ConfigurationPage />} />
           <Route path="/import" element={<ImportPage />} />
+          <Route path="/linkedin" element={<LinkedInPage />} />
         </Routes>
       </main>
     </div>

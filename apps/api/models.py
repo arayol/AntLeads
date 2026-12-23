@@ -259,6 +259,167 @@ class LeadTagORM(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
+class LinkedInSettingsORM(Base):
+    """Per-user configuration and extension presence for the LinkedIn bridge."""
+
+    __tablename__ = "linkedin_settings"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    enabled = Column(Boolean, nullable=False, default=True)
+    auto_send = Column(Boolean, nullable=False, default=False)
+    auto_qualify_on_reply = Column(Boolean, nullable=False, default=False)
+    auto_create_leads = Column(Boolean, nullable=False, default=False)
+    only_network = Column(Boolean, nullable=False, default=True)
+    daily_message_limit = Column(Integer, nullable=False, default=20)
+    daily_invite_limit = Column(Integer, nullable=False, default=10)
+    min_interval_seconds = Column(Integer, nullable=False, default=180)
+    extension_version = Column(String(40), nullable=True)
+    browser = Column(String(120), nullable=True)
+    last_seen_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class LinkedInConversationORM(Base):
+    """LinkedIn messaging thread synced from the user's browser."""
+
+    __tablename__ = "linkedin_conversations"
+    __table_args__ = (
+        Index("ix_linkedin_conversations_user_thread", "user_id", "thread_key", unique=True),
+        Index("ix_linkedin_conversations_user_participant", "user_id", "participant_linkedin_url"),
+    )
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    thread_key = Column(String(255), nullable=False)
+    thread_url = Column(String(500), nullable=True)
+    participant_name = Column(String(200), nullable=False, default="")
+    participant_linkedin_url = Column(String(500), nullable=True)
+    connection_degree = Column(String(30), nullable=True)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    unread_count = Column(Integer, nullable=False, default=0)
+    last_message_at = Column(DateTime, nullable=True, index=True)
+    last_message_preview = Column(String(500), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    lead = relationship("LeadORM")
+    messages = relationship(
+        "LinkedInMessageORM",
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        lazy="select",
+        order_by="LinkedInMessageORM.sent_at",
+    )
+
+
+class LinkedInMessageORM(Base):
+    """Message synced from or sent through the LinkedIn browser bridge."""
+
+    __tablename__ = "linkedin_messages"
+    __table_args__ = (
+        Index(
+            "ix_linkedin_messages_conversation_external",
+            "conversation_id",
+            "external_id",
+            unique=True,
+        ),
+        Index("ix_linkedin_messages_conversation_sent", "conversation_id", "sent_at"),
+    )
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    conversation_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("linkedin_conversations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    external_id = Column(String(255), nullable=False)
+    direction = Column(String(16), nullable=False)
+    sender_name = Column(String(200), nullable=True)
+    sender_linkedin_url = Column(String(500), nullable=True)
+    text = Column(Text, nullable=False, default="")
+    sent_at = Column(DateTime, nullable=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+    conversation = relationship("LinkedInConversationORM", back_populates="messages")
+
+
+class LinkedInActionORM(Base):
+    """Outbox of operations the browser extension must execute."""
+
+    __tablename__ = "linkedin_actions"
+    __table_args__ = (
+        Index("ix_linkedin_actions_user_status", "user_id", "status"),
+        Index("ix_linkedin_actions_user_idempotency", "user_id", "idempotency_key", unique=True),
+    )
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    conversation_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("linkedin_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    action_type = Column(String(20), nullable=False)
+    status = Column(String(30), nullable=False, default="pending_approval", index=True)
+    payload = Column(JSON, nullable=False, default=dict)
+    result = Column(JSON, nullable=True)
+    guard_reason = Column(Text, nullable=True)
+    idempotency_key = Column(String(160), nullable=True)
+    attempts = Column(Integer, nullable=False, default=0)
+    scheduled_at = Column(DateTime, nullable=True)
+    executed_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    lead = relationship("LeadORM")
+    conversation = relationship("LinkedInConversationORM")
+
+
+class LinkedInCandidateORM(Base):
+    """Profile discovered on LinkedIn and waiting for import into the CRM."""
+
+    __tablename__ = "linkedin_candidates"
+    __table_args__ = (
+        Index("ix_linkedin_candidates_user_url", "user_id", "linkedin_url", unique=True),
+    )
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    linkedin_url = Column(String(500), nullable=False)
+    name = Column(String(200), nullable=False)
+    headline = Column(String(500), nullable=True)
+    company = Column(String(200), nullable=True)
+    location = Column(String(200), nullable=True)
+    connection_degree = Column(String(30), nullable=True)
+    mutual_connections = Column(String(120), nullable=True)
+    source_query = Column(String(300), nullable=True)
+    status = Column(String(20), nullable=False, default="new", index=True)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    lead = relationship("LeadORM")
+
+
 class WidgetORM(Base):
     """Widget configuration ORM model."""
 

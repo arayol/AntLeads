@@ -10,6 +10,12 @@ import type {
   FunnelData,
   Task,
   User,
+  LinkedInAction,
+  LinkedInActionCreatePayload,
+  LinkedInCandidate,
+  LinkedInConversation,
+  LinkedInSettings,
+  LinkedInStatus,
 } from '../types'
 
 const api = axios.create({
@@ -455,5 +461,94 @@ export const teamApi = {
   list: async () => {
     const { data } = await api.get<{ users: string[] }>('/team/users')
     return data.users
+  },
+}
+
+export const linkedinApi = {
+  status: async () => {
+    const { data } = await api.get<LinkedInStatus>('/linkedin/status')
+    return data
+  },
+
+  getSettings: async () => {
+    const { data } = await api.get<LinkedInSettings>('/linkedin/settings')
+    return data
+  },
+
+  updateSettings: async (updates: Partial<LinkedInSettings>) => {
+    const { data } = await api.patch<LinkedInSettings>('/linkedin/settings', updates)
+    return data
+  },
+
+  listConversations: async (params?: { only_network?: boolean }) => {
+    const { data } = await api.get<{ conversations: LinkedInConversation[] }>(
+      '/linkedin/conversations',
+      { params }
+    )
+    return data.conversations
+  },
+
+  getConversation: async (id: string) => {
+    const { data } = await api.get<LinkedInConversation>(`/linkedin/conversations/${id}`)
+    return data
+  },
+
+  importConversation: async (id: string) => {
+    const { data } = await api.post<{ lead_id: string; name: string }>(
+      `/linkedin/conversations/${id}/import`
+    )
+    return data
+  },
+
+  listActions: async (params?: { status?: string; action_type?: string }) => {
+    const { data } = await api.get<{ actions: LinkedInAction[] }>('/linkedin/actions', {
+      params,
+    })
+    return data.actions
+  },
+
+  createAction: async (payload: LinkedInActionCreatePayload) => {
+    const { data } = await api.post<LinkedInAction>('/linkedin/actions', payload)
+    return data
+  },
+
+  approveAction: async (id: string) => {
+    const { data } = await api.post<LinkedInAction>(`/linkedin/actions/${id}/approve`)
+    return data
+  },
+
+  cancelAction: async (id: string) => {
+    const { data } = await api.post<LinkedInAction>(`/linkedin/actions/${id}/cancel`)
+    return data
+  },
+
+  listDiscoveries: async (params?: { status?: string }) => {
+    const { data } = await api.get<{ discoveries: LinkedInCandidate[] }>(
+      '/linkedin/discoveries',
+      { params }
+    )
+    return data.discoveries
+  },
+
+  importDiscovery: async (id: string) => {
+    const { data } = await api.post<{ lead_id: string; name: string }>(
+      `/linkedin/discoveries/${id}/import`
+    )
+    return data
+  },
+
+  dismissDiscovery: async (id: string) => {
+    const { data } = await api.post<LinkedInCandidate>(
+      `/linkedin/discoveries/${id}/dismiss`
+    )
+    return data
+  },
+
+  inviteDiscovery: async (id: string, payload: { note?: string; auto_approve?: boolean }) => {
+    const { data } = await api.post<{ action: LinkedInAction; lead_id: string }>(
+      `/linkedin/discoveries/${id}/invite`,
+      payload
+    )
+    return data
   },
 }

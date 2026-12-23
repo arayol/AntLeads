@@ -57,6 +57,8 @@ export interface ContactInfo {
   website?: string
   site?: string
   linkedin?: string
+  linkedin_degree?: string | null
+  linkedin_connected_at?: string | null
   aniversario?: string
   conexao_sem_mensagem?: string
   address?: string
@@ -216,4 +218,105 @@ export interface Task {
   completed_by?: string
   created_at: string
   updated_at: string
+}
+
+export interface LinkedInSettings {
+  enabled: boolean
+  auto_send: boolean
+  auto_qualify_on_reply: boolean
+  auto_create_leads: boolean
+  only_network: boolean
+  daily_message_limit: number
+  daily_invite_limit: number
+  min_interval_seconds: number
+  extension_version?: string | null
+  browser?: string | null
+  last_seen_at?: string | null
+}
+
+export interface LinkedInStatus {
+  settings: LinkedInSettings
+  connected: boolean
+  conversations: number
+  new_candidates: number
+  actions: Record<string, number>
+  leads: number
+}
+
+export interface LinkedInMessage {
+  id?: string
+  external_id?: string | null
+  direction: 'inbound' | 'outbound'
+  sender_name?: string | null
+  sender_linkedin_url?: string | null
+  text: string
+  sent_at?: string | null
+  created_at?: string | null
+}
+
+export interface LinkedInConversation {
+  id: string
+  thread_key: string
+  thread_url?: string | null
+  participant_name: string
+  participant_linkedin_url?: string | null
+  connection_degree?: string | null
+  is_network: boolean
+  unread_count: number
+  last_message_at?: string | null
+  last_message_preview?: string | null
+  lead_id?: string | null
+  lead_name?: string | null
+  lead_stage?: string | null
+  messages: LinkedInMessage[]
+}
+
+export interface LinkedInAction {
+  id: string
+  action_type: 'message' | 'invite' | 'verify'
+  status:
+    | 'pending_approval'
+    | 'queued'
+    | 'executing'
+    | 'done'
+    | 'failed'
+    | 'blocked'
+    | 'cancelled'
+  lead_id?: string | null
+  conversation_id?: string | null
+  payload: Record<string, unknown>
+  result?: Record<string, unknown> | null
+  guard_reason?: string | null
+  attempts: number
+  scheduled_at?: string | null
+  executed_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
+export interface LinkedInActionCreatePayload {
+  action_type: 'message' | 'invite' | 'verify'
+  lead_id?: string
+  conversation_id?: string
+  message?: string
+  note?: string
+  auto_approve?: boolean
+  idempotency_key?: string
+}
+
+export interface LinkedInCandidate {
+  id: string
+  linkedin_url: string
+  name: string
+  headline?: string | null
+  company?: string | null
+  location?: string | null
+  connection_degree?: string | null
+  is_network: boolean
+  mutual_connections?: string | null
+  source_query?: string | null
+  status: string
+  lead_id?: string | null
+  created_at?: string | null
+  updated_at?: string | null
 }

@@ -39,6 +39,11 @@ DATA_TRANSFER_BUCKET = "data:transfer"
 DATA_TRANSFER_RATE_LIMIT = 10
 DATA_TRANSFER_WINDOW_SECONDS = 60
 
+# LinkedIn browser bridge: 240 requests/minute per actor (extension sync + action polling).
+LINKEDIN_BUCKET = "linkedin"
+LINKEDIN_RATE_LIMIT = 240
+LINKEDIN_WINDOW_SECONDS = 60
+
 RATE_LIMIT_DETAIL = "Too many requests. Please try again later."
 CLEANUP_SIZE_THRESHOLD = 1000
 

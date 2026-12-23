@@ -87,7 +87,8 @@ MCP service (`antleads-mcp`):
 
 Any authenticated user can open **Configuration → MCP** to manage their own keys:
 
-- **Create**: name, expiry (30 days, 90 days, 1 year or never) and rate limit
+- **Create**: name, expiry (30 days, 90 days, 1 year or never), scopes (`leads:read`/`leads:write`
+  for MCP, `linkedin:read`/`linkedin:write` for the browser extension) and rate limit
   per minute (default 60). The full token (`adk_...`) is shown once.
 - **Rotate**: replaces the token immediately; the old token stops working.
 - **Revoke**: invalidates the key permanently.
@@ -96,7 +97,8 @@ Any authenticated user can open **Configuration → MCP** to manage their own ke
 - **Verification**: the MCP server validates each request through the backend
   (`POST /api/v1/mcp/verify`, authenticated with `MCP_API_KEY`). The backend
   checks the SHA-256 token hash, expiry, revocation and the per-minute rate
-  limit, then updates `last_used_at`.
+  limit, then updates `last_used_at`. Individual `linkedin:*` tokens are also
+  accepted directly on `/api/v1/linkedin/*` (see [`docs/LINKEDIN.md`](LINKEDIN.md)).
 - Only the hash is stored in `mcp_api_keys`; plaintext tokens are never saved.
 
 ## Client configuration

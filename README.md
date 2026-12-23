@@ -45,6 +45,14 @@ AntLeads aims to provide a complete marketing automation platform with:
 - **Reminders**: Due date and reminder scheduling
 - **Assignment**: Assign tasks to team members
 
+### 🔗 LinkedIn Bridge (Extensão de Navegador)
+- **Leitura de conversas**: sincroniza mensagens do LinkedIn usando o navegador já logado
+- **Pipeline automático**: mensagens viram toques; `new → contacted` e tag `respondeu`
+- **Envio seguro**: somente conexões de 1º grau, com aprovação, limites e intervalo mínimo
+- **Novos leads**: captura perfis da busca de pessoas para uma fila de importação
+- **Convites**: envio pelo navegador, com nota opcional e limite diário
+- Veja o guia em [`docs/LINKEDIN.md`](docs/LINKEDIN.md) e a extensão em `apps/extension/`
+
 ### 🌐 Embeddable Web Widget
 - **One-line integration**: Add lead collection to any website with a single `<script>` tag
 - **Customizable**: Configure colors, position, fields, messages

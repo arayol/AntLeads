@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field, field_validator
 
+from packages.core.models.linkedin import normalize_connection_degree
+
 _LINKEDIN_SCHEME = re.compile(r"^https?://", re.IGNORECASE)
 
 
@@ -45,6 +47,8 @@ class ContactInfo(BaseModel):
     website: str | None = None
     site: str | None = None
     linkedin: str | None = None
+    linkedin_degree: str | None = None
+    linkedin_connected_at: str | None = None
     aniversario: str | None = None
     conexao_sem_mensagem: str | None = None
     address: str | None = None
@@ -57,6 +61,13 @@ class ContactInfo(BaseModel):
     def normalize_linkedin(cls, value):
         if isinstance(value, str):
             return normalize_linkedin_url(value)
+        return value
+
+    @field_validator("linkedin_degree", mode="before")
+    @classmethod
+    def normalize_linkedin_degree(cls, value):
+        if isinstance(value, str):
+            return normalize_connection_degree(value)
         return value
 
 

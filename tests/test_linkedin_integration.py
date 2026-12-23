@@ -1,0 +1,635 @@
+"""Tests for the LinkedIn browser-bridge service."""
+
+from datetime import datetime
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
+from apps.api.database import Base, get_db
+from apps.api.main import app
+from apps.api.models import (
+    LeadORM,
+    LinkedInActionORM,
+    LinkedInConversationORM,
+    LinkedInMessageORM,
+    McpApiKeyORM,
+    UserORM,
+)
+from apps.api.services import linkedin as service
+from apps.api.services.linkedin import (
+    LinkedInGuardError,
+    LinkedInRateLimitError,
+)
+from apps.api.services.mcp_keys import generate_api_token, hash_api_token, mcp_rate_limiter
+from packages.core.models.lead import LeadSource, LeadStage
+from packages.core.models.linkedin import (
+    LinkedInActionType,
+    LinkedInMessageDirection,
+    canonical_linkedin_profile_url,
+    is_first_degree_connection,
+    normalize_connection_degree,
+)
+from packages.core.schemas.linkedin import (
+    LinkedInActionResult,
+    LinkedInActionCreateRequest,
+    LinkedInCandidateInviteRequest,
+    LinkedInConversationSync,
+    LinkedInDiscoveryProfile,
+    LinkedInDiscoveryRequest,
+    LinkedInMessageInput,
+    LinkedInSettingsUpdate,
+    LinkedInSyncRequest,
+)
+
+NOW = datetime(2026, 12, 20, 12, 0, 0)
+PROFILE_URL = "https://www.linkedin.com/in/ana-souza"
+
+
+@pytest.fixture
+async def db():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        yield session
+    await engine.dispose()
+
+
+async def _user(session, username="ana"):
+    user = UserORM(
+        id="11111111-1111-1111-1111-111111111111",
+        username=username,
+        password_hash="x",
+        is_active=True,
+        is_admin=False,
+    )
+    session.add(user)
+    await session.flush()
+    return user
+
+
+async def _lead(session, *, url=PROFILE_URL, degree="1st", name="Ana Souza"):
+    lead = LeadORM(
+        name=name,
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.NEW,
+        contact_info={"linkedin": url, "linkedin_degree": degree},
+        tags=[],
+    )
+    session.add(lead)
+    await session.flush()
+    return lead
+
+
+def _conversation_payload(messages, degree="1st", name="Ana Souza", url=PROFILE_URL):
+    return LinkedInConversationSync(
+        thread_key="thread:abc",
+        thread_url="https://www.linkedin.com/messaging/thread/abc/",
+        participant_name=name,
+        participant_linkedin_url=url,
+        connection_degree=degree,
+        last_message_at=NOW,
+        messages=messages,
+    )
+
+
+def test_degree_normalization_and_profile_canonicalization():
+    assert normalize_connection_degree("1st") == "1st"
+    assert normalize_connection_degree("1º grau") == "1st"
+    assert normalize_connection_degree("2nd") == "2nd"
+    assert normalize_connection_degree("3º grau +") == "3rd+"
+    assert normalize_connection_degree("unknown") is None
+    assert is_first_degree_connection("1st") is True
+    assert is_first_degree_connection("2nd") is False
+    assert is_first_degree_connection(None) is False
+    assert (
+        canonical_linkedin_profile_url("linkedin.com/in/Ana-Souza/?miniProfileUrn=abc#section")
+        == "https://www.linkedin.com/in/Ana-Souza"
+    )
+
+
+@pytest.mark.asyncio
+async def test_sync_creates_lead_and_is_idempotent(db):
+    user = await _user(db)
+    settings = await service.get_or_create_settings(db, user.id)
+    await service.update_settings(
+        db, user.id, LinkedInSettingsUpdate(auto_create_leads=True, auto_qualify_on_reply=True)
+    )
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Oi, podemos conversar?",
+                        sent_at=NOW,
+                    )
+                ]
+            )
+        ]
+    )
+    result = await service.sync_conversations(db, user, payload)
+    assert result["conversations_created"] == 1
+    assert result["messages_created"] == 1
+    assert result["leads_created"] == 1
+    assert result["touches_created"] == 1
+    await db.commit()
+
+    lead = await _find_lead(db, PROFILE_URL)
+    assert lead.source == LeadSource.LINKEDIN
+    assert lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in lead.tags
+    assert "linkedin" in lead.tags
+    assert (lead.contact_info or {})["linkedin_degree"] == "1st"
+    assert lead.contacted_at is not None
+
+    messages = await _messages(db)
+    assert len(messages) == 1
+    assert messages[0].direction == "inbound"
+    assert settings.enabled is True
+
+    repeated = await service.sync_conversations(db, user, payload)
+    assert repeated["messages_created"] == 0
+    assert repeated["messages_skipped"] == 1
+    assert repeated["touches_created"] == 0
+    assert len(await _messages(db)) == 1
+    interactions = await _touches(db)
+    assert len(interactions) == 1
+
+
+@pytest.mark.asyncio
+async def test_send_message_action_first_degree_and_pipeline_update(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="1st")
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Oi",
+                        sent_at=NOW,
+                    )
+                ]
+            )
+        ]
+    )
+    await service.sync_conversations(db, user, payload)
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+
+    action = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.MESSAGE,
+            conversation_id=conversation.id,
+            message="Olá Ana, tudo bem?",
+            auto_approve=True,
+        ),
+    )
+    assert action.status == "queued"
+    claimed = await service.claim_action(db, user, action.id)
+    assert claimed.status == "executing"
+    completed = await service.complete_action(
+        db,
+        user,
+        action.id,
+        LinkedInActionResult(
+            status="done",
+            external_message_id="msg-2",
+            sent_at=NOW,
+            connection_degree="1st",
+            thread_url="https://www.linkedin.com/messaging/thread/abc/",
+        ),
+    )
+    await db.commit()
+    refreshed = await db.get(LinkedInActionORM, action.id)
+    assert refreshed.status == "done"
+    assert completed["_stage_changes"] == []
+
+    messages = await _messages(db)
+    assert {message.direction for message in messages} == {"inbound", "outbound"}
+    outbound = next(message for message in messages if message.direction == "outbound")
+    assert outbound.text == "Olá Ana, tudo bem?"
+    assert len(await _touches(db)) == 2
+
+    repeated = await service.sync_conversations(
+        db,
+        user,
+        LinkedInSyncRequest(
+            conversations=[
+                _conversation_payload(
+                    [
+                        LinkedInMessageInput(
+                            external_id="dom-other-id",
+                            direction=LinkedInMessageDirection.OUTBOUND,
+                            sender_name="Ana",
+                            text="Olá Ana, tudo bem?",
+                            sent_at=NOW,
+                        )
+                    ]
+                )
+            ]
+        ),
+    )
+    assert repeated["messages_created"] == 0
+    assert len(await _messages(db)) == 2
+
+
+@pytest.mark.asyncio
+async def test_message_guard_blocks_unknown_or_non_network_contacts(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="2nd")
+    with pytest.raises(LinkedInGuardError):
+        await service.create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.MESSAGE,
+                lead_id=lead.id,
+                message="Oi",
+                auto_approve=True,
+            ),
+        )
+    unknown = await _lead(db, url="https://www.linkedin.com/in/unknown", degree=None)
+    with pytest.raises(LinkedInGuardError):
+        await service.create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.MESSAGE,
+                lead_id=unknown.id,
+                message="Oi",
+                auto_approve=True,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_invite_rules_and_completion(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="2nd")
+    action = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.INVITE,
+            lead_id=lead.id,
+            note="Vamos nos conectar?",
+            auto_approve=True,
+        ),
+    )
+    assert action.status == "queued"
+    await service.claim_action(db, user, action.id)
+    await service.complete_action(
+        db, user, action.id, LinkedInActionResult(status="done", sent_at=NOW)
+    )
+    await db.commit()
+    refreshed_lead = await db.get(LeadORM, lead.id)
+    assert refreshed_lead.stage == LeadStage.CONTACTED
+    assert "convite-enviado" in refreshed_lead.tags
+    assert len(await _touches(db)) == 1
+
+    first = await _lead(db, url="https://www.linkedin.com/in/connected", degree="1st")
+    with pytest.raises(LinkedInGuardError):
+        await service.create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.INVITE,
+                lead_id=first.id,
+                auto_approve=True,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_discovery_deduplicates_and_imports(db):
+    user = await _user(db)
+    profile = LinkedInDiscoveryProfile(
+        name="Bruno Lima",
+        linkedin_url="linkedin.com/in/bruno-lima/?utm=1",
+        headline="CTO na Acme",
+        company="Acme",
+        location="São Paulo",
+        connection_degree="2nd",
+        source_query="CTO SaaS",
+    )
+    first = await service.capture_discoveries(
+        db, user, LinkedInDiscoveryRequest(profiles=[profile])
+    )
+    assert first == {"created": 1, "updated": 0, "duplicates": 0}
+    second = await service.capture_discoveries(
+        db, user, LinkedInDiscoveryRequest(profiles=[profile])
+    )
+    assert second == {"created": 0, "updated": 1, "duplicates": 0}
+
+    candidates = await service.list_discoveries(db, user)
+    assert len(candidates) == 1
+    candidate = candidates[0]
+    assert candidate.linkedin_url == "https://www.linkedin.com/in/bruno-lima"
+    lead = await service.import_candidate(db, user, candidate.id)
+    await db.commit()
+    assert lead.source == LeadSource.LINKEDIN
+    assert lead.name == "Bruno Lima"
+    assert "linkedin-descoberto" in lead.tags
+    assert candidate.status == "imported"
+    assert candidate.lead_id == lead.id
+    third = await service.capture_discoveries(
+        db, user, LinkedInDiscoveryRequest(profiles=[profile])
+    )
+    assert third["duplicates"] == 1
+
+
+@pytest.mark.asyncio
+async def test_daily_limit_idempotency_and_rate_limit_spacing(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="2nd")
+    await service.update_settings(
+        db, user.id, LinkedInSettingsUpdate(daily_invite_limit=1, min_interval_seconds=60)
+    )
+    first = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.INVITE,
+            lead_id=lead.id,
+            auto_approve=False,
+            idempotency_key="invite-1",
+        ),
+    )
+    assert first.status == "pending_approval"
+    duplicate = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.INVITE,
+            lead_id=lead.id,
+            auto_approve=False,
+            idempotency_key="invite-1",
+        ),
+    )
+    assert duplicate.id == first.id
+    await service.approve_action(db, user, first.id)
+    await service.claim_action(db, user, first.id)
+    await service.complete_action(
+        db, user, first.id, LinkedInActionResult(status="done", sent_at=NOW)
+    )
+    second_lead = await _lead(db, url="https://www.linkedin.com/in/second", degree="2nd")
+    with pytest.raises(LinkedInRateLimitError):
+        await service.create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.INVITE,
+                lead_id=second_lead.id,
+                auto_approve=True,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_verify_action_updates_degree_and_tags_network_acceptance(db):
+    user = await _user(db)
+    lead = await _lead(db, degree=None)
+    action = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(action_type=LinkedInActionType.VERIFY, lead_id=lead.id),
+    )
+    assert action.status == "queued"
+    await service.claim_action(db, user, action.id)
+    await service.complete_action(
+        db,
+        user,
+        action.id,
+        LinkedInActionResult(status="done", connection_degree="1º grau", sent_at=NOW),
+    )
+    await db.commit()
+    refreshed = await db.get(LeadORM, lead.id)
+    assert refreshed.contact_info["linkedin_degree"] == "1st"
+    assert "conexao-aceita" in refreshed.tags
+    assert refreshed.contact_info["linkedin_connected_at"]
+
+
+@pytest.mark.asyncio
+async def test_extension_token_scopes_and_revocation(db):
+    user = await _user(db)
+    token = generate_api_token()
+    key = McpApiKeyORM(
+        user_id=user.id,
+        name="Extensão",
+        token_hash=hash_api_token(token),
+        token_prefix=token[:12],
+        scopes="linkedin:read",
+        rate_limit_per_minute=60,
+    )
+    db.add(key)
+    await db.flush()
+    mcp_rate_limiter.reset()
+    resolved = await service.authenticate_extension_token(db, token, "linkedin:read")
+    assert resolved.id == user.id
+    with pytest.raises(service.LinkedInError) as exc:
+        await service.authenticate_extension_token(db, token, "linkedin:write")
+    assert exc.value.status_code == 403
+    key.revoked_at = NOW
+    with pytest.raises(service.LinkedInError) as revoked:
+        await service.authenticate_extension_token(db, token, "linkedin:read")
+    assert revoked.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_only_network_skips_messages_from_known_non_connections(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="2nd")
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-inmail",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Mensagem fora da rede",
+                        sent_at=NOW,
+                    )
+                ],
+                degree="2nd",
+            )
+        ]
+    )
+    skipped = await service.sync_conversations(db, user, payload)
+    assert skipped["messages_created"] == 0
+    assert skipped["messages_skipped"] == 1
+    assert skipped["touches_created"] == 0
+    assert await _touches(db) == []
+    assert await service.list_conversations(db, user) == []
+
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(only_network=False))
+    accepted = await service.sync_conversations(db, user, payload)
+    assert accepted["messages_created"] == 1
+    assert accepted["touches_created"] == 1
+    assert len(await service.list_conversations(db, user)) == 1
+    assert lead.stage == LeadStage.CONTACTED
+
+
+@pytest.mark.asyncio
+async def test_http_linkedin_routes_accept_scoped_extension_token():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    async with factory() as session:
+        user = await _user(session)
+        token = generate_api_token()
+        session.add(
+            McpApiKeyORM(
+                user_id=user.id,
+                name="Extensão",
+                token_hash=hash_api_token(token),
+                token_prefix=token[:12],
+                scopes="linkedin:read",
+                rate_limit_per_minute=60,
+            )
+        )
+        await session.commit()
+
+    async def override_db():
+        async with factory() as session:
+            yield session
+            await session.commit()
+
+    app.dependency_overrides[get_db] = override_db
+    mcp_rate_limiter.reset()
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+            unauthorized = await client.get("/api/v1/linkedin/status")
+            assert unauthorized.status_code == 401
+
+            headers = {"Authorization": f"Bearer {token}"}
+            allowed = await client.get("/api/v1/linkedin/status", headers=headers)
+            assert allowed.status_code == 200
+            assert allowed.json()["settings"]["enabled"] is True
+
+            forbidden = await client.post(
+                "/api/v1/linkedin/heartbeat",
+                headers=headers,
+                json={"extension_version": "0.1.0"},
+            )
+            assert forbidden.status_code == 403
+            assert "linkedin:write" in forbidden.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_sync_matches_existing_lead_with_trailing_slash_profile_url(db):
+    user = await _user(db)
+    lead = await _lead(db, url=f"{PROFILE_URL}/", degree="1st")
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-slash",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Oi, tudo bem?",
+                        sent_at=NOW,
+                    )
+                ]
+            )
+        ]
+    )
+    result = await service.sync_conversations(db, user, payload)
+    assert result["leads_linked"] == 1
+    assert result["leads_created"] == 0
+    assert result["messages_created"] == 1
+    assert result["touches_created"] == 1
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+    assert lead.stage == LeadStage.CONTACTED
+
+
+@pytest.mark.asyncio
+async def test_identical_action_messages_are_both_recorded(db):
+    user = await _user(db)
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(min_interval_seconds=0))
+    lead = await _lead(db, degree="1st")
+    await service.sync_conversations(
+        db,
+        user,
+        LinkedInSyncRequest(conversations=[_conversation_payload([])]),
+    )
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+
+    for _ in range(2):
+        action = await service.create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.MESSAGE,
+                conversation_id=conversation.id,
+                message="Ok",
+                auto_approve=True,
+            ),
+        )
+        await service.claim_action(db, user, action.id)
+        await service.complete_action(
+            db,
+            user,
+            action.id,
+            LinkedInActionResult(status="done", sent_at=NOW),
+        )
+    await db.commit()
+    messages = await _messages(db)
+    outbound = [message for message in messages if message.direction == "outbound"]
+    assert len(outbound) == 2
+    assert len(await _touches(db)) == 2
+
+
+def test_candidate_invite_defaults_to_manual_approval():
+    assert LinkedInCandidateInviteRequest(note="Vamos nos conectar?").auto_approve is False
+
+
+async def _find_lead(session, url):
+    from sqlalchemy import select
+
+    result = await session.execute(select(LeadORM))
+    for lead in result.scalars().all():
+        if (lead.contact_info or {}).get("linkedin") == url:
+            return lead
+    return None
+
+
+async def _messages(session):
+    from sqlalchemy import select
+
+    result = await session.execute(select(LinkedInMessageORM))
+    return list(result.scalars().all())
+
+
+async def _conversations(session):
+    from sqlalchemy import select
+
+    result = await session.execute(select(LinkedInConversationORM))
+    return list(result.scalars().all())
+
+
+async def _touches(session):
+    from sqlalchemy import select
+
+    from apps.api.models import InteractionORM
+
+    result = await session.execute(select(InteractionORM))
+    return list(result.scalars().all())

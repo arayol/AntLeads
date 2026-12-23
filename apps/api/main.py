@@ -21,6 +21,7 @@ from apps.api.routes import (
     companies,
     funnel,
     leads,
+    linkedin,
     mcp_keys,
     tasks,
     team,
@@ -30,6 +31,7 @@ from apps.api.routes import data as data_routes
 from apps.api.routes import settings as settings_routes
 from apps.api.services.companies import ensure_company_schema
 from apps.api.services.company_migration import ensure_phase3_schema
+from apps.api.services.linkedin import LinkedInError
 from apps.api.session import DualKeySessionMiddleware
 
 # Public API endpoints (everything else under /api/v1 requires a session)
@@ -167,6 +169,24 @@ def has_valid_api_key(request) -> bool:
     return secrets.compare_digest(provided, api_key)
 
 
+def has_extension_api_token(request) -> bool:
+    """Let individual `adk_` tokens reach the LinkedIn routes for verification there."""
+    path = request.url.path
+    if not (path == "/api/v1/linkedin" or path.startswith("/api/v1/linkedin/")):
+        return False
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return False
+    return header[7:].strip().startswith("adk_")
+
+
+@app.exception_handler(LinkedInError)
+async def linkedin_exception_handler(request, exc: LinkedInError):
+    """Translate service guard errors into HTTP responses."""
+    headers = {"Retry-After": "60"} if exc.status_code == 429 else None
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code, headers=headers)
+
+
 @app.middleware("http")
 async def require_authentication(request, call_next):
     """Require a valid session for protected API routes."""
@@ -177,6 +197,7 @@ async def require_authentication(request, call_next):
         or is_public_path(path, request.method)
         or request.session.get("user_id")
         or has_valid_api_key(request)
+        or has_extension_api_token(request)
     ):
         return await call_next(request)
     return JSONResponse({"detail": "Not authenticated"}, status_code=401)
@@ -222,6 +243,7 @@ app.include_router(data_routes.router, prefix="/api/v1/data", tags=["data"])
 app.include_router(mcp_keys.router, prefix="/api/v1/mcp", tags=["mcp"])
 app.include_router(team.router, prefix="/api/v1/team", tags=["team"])
 app.include_router(leads.router, prefix="/api/v1/leads", tags=["leads"])
+app.include_router(linkedin.router, prefix="/api/v1/linkedin", tags=["linkedin"])
 app.include_router(tasks.router, prefix="/api/v1/tasks", tags=["tasks"])
 app.include_router(funnel.router, prefix="/api/v1/funnel", tags=["funnel"])
 app.include_router(automation.router, prefix="/api/v1/automation", tags=["automation"])

@@ -24,6 +24,7 @@ const TEXT = {
   scopeLabel: 'Permissões',
   scopeReadWrite: 'Leitura e escrita de leads',
   scopeRead: 'Somente leitura de leads',
+  scopeLinkedin: 'Integração LinkedIn (extensão do navegador)',
   createButton: 'Gerar chave',
   creating: 'Gerando...',
   listTitle: 'Chaves existentes',
@@ -123,7 +124,12 @@ export default function McpKeysSection() {
         expires_in_days:
           expiresInDays && expiresInDays !== '0' ? Number(expiresInDays) : null,
         rate_limit_per_minute: Math.max(1, Number(rateLimit) || 60),
-        scopes: scopeMode === 'read' ? ['leads:read'] : ['leads:read', 'leads:write'],
+        scopes:
+          scopeMode === 'read'
+            ? ['leads:read']
+            : scopeMode === 'linkedin'
+              ? ['linkedin:read', 'linkedin:write']
+              : ['leads:read', 'leads:write'],
       }),
     onSuccess: (data) => {
       setGeneratedToken(data.token)
@@ -305,6 +311,7 @@ export default function McpKeysSection() {
               >
                 <option value="read_write">{TEXT.scopeReadWrite}</option>
                 <option value="read">{TEXT.scopeRead}</option>
+                <option value="linkedin">{TEXT.scopeLinkedin}</option>
               </select>
             </div>
           </div>

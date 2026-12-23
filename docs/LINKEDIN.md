@@ -1,0 +1,231 @@
+# Integração LinkedIn (LinkedIn Bridge)
+
+Integração do AntLeads com o LinkedIn usando o **navegador já logado do usuário**.
+Não há login, senha, cookie ou sessão do LinkedIn armazenados no AntLeads. A extensão
+de navegador (Chrome/Edge, Manifest V3) lê o DOM das páginas que o usuário já acessa e
+executa apenas ações que o backend colocou na fila.
+
+> **Importante:** mensagens são permitidas **somente para conexões de 1º grau**. O backend
+> bloqueia a criação da ação quando o grau não está confirmado como `1st`, e a extensão
+> confere o perfil novamente antes de abrir a caixa de mensagem. Convites de conexão são
+> permitidos para perfis de 2º/3º grau, com limites próprios.
+
+## Arquitetura
+
+```
+┌─────────────────────────── Navegador do usuário ───────────────────────────┐
+│  LinkedIn (sessão logada)                                                  │
+│      ▲  DOM / cliques humanos                                              │
+│      │                                                                     │
+│  content.js  ◄──── mensagens ────  background.js (service worker)          │
+│  (lê thread,     ──── eventos ───►  fila, heartbeat, sync, captura         │
+│   envia msg,                                                               │
+│   convida, verifica grau)                                                  │
+└──────────────────────────────────────────┬─────────────────────────────────┘
+                                           │ HTTPS + token individual adk_...
+                                           ▼
+┌────────────────────────────── AntLeads API ────────────────────────────────┐
+│  /api/v1/linkedin/*                                                        │
+│    sync de conversas   →  dedupe/matching por URL do LinkedIn              │
+│    outbox de ações     →  guarda de 1º grau, limites, aprovação, idempotência│
+│    descobertas         →  staging de perfis capturados na busca            │
+│    pipeline            →  toques, tags, etapa e tarefas automáticas        │
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+Componentes:
+
+- `apps/extension/` — extensão MV3 (`manifest.json`, `background.js`, `content.js`, popup).
+- `apps/api/routes/linkedin.py` — endpoints REST.
+- `apps/api/services/linkedin.py` — regras de negócio, guardas e pipeline.
+- `apps/api/models.py` — tabelas `linkedin_settings`, `linkedin_conversations`,
+  `linkedin_messages`, `linkedin_actions`, `linkedin_candidates`.
+- `apps/web/src/pages/LinkedInPage.tsx` — tela de operação no dashboard (`/linkedin`).
+- `packages/core/models/linkedin.py` — enums, normalização de grau (`1st`/`2nd`/`3rd+`)
+  e canonicalização de URL de perfil.
+
+## Fluxos
+
+### 1. Ler mensagens e atualizar o pipeline
+
+1. O usuário abre o LinkedIn (Mensagens) ou usa “Sincronizar conversas” no popup.
+2. A extensão percorre as conversas visíveis na lista (até 25 por execução), com atraso
+   aleatório entre elas, e envia o snapshot de cada thread ao backend.
+3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
+   `external_id` ou por assinatura determinística (`dom:<sha256>`).
+4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
+5. Regras de etapa:
+   - mensagem recebida ou enviada com lead em `new` → `contacted`;
+   - resposta recebida adiciona a tag `respondeu`;
+   - opcionalmente (`auto_qualify_on_reply=true`), resposta em `contacted` → `qualified`;
+   - nunca altera automaticamente `proposal`, `won` ou `lost`.
+6. Mudanças de etapa criam as mesmas tarefas automáticas do fluxo manual.
+
+Mensagens de participantes sem lead vinculado são armazenadas na conversa. O lead pode ser
+criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
+`auto_create_leads` (somente para conversas de 1º grau conhecido).
+
+### 2. Enviar mensagem
+
+1. Na tela `/linkedin`, o usuário escolhe uma conversa de 1º grau e escreve a mensagem.
+2. O backend valida:
+   - existência de lead/conversa;
+   - grau efetivo `1st` (conversa e lead não podem se contradizer);
+   - limite diário (`daily_message_limit`, padrão 20) e intervalo mínimo
+     (`min_interval_seconds`, padrão 180 s);
+   - mensagem não vazia, até 3.000 caracteres;
+   - ausência de ação ativa idêntica.
+3. A ação entra como `queued` (ou `pending_approval` quando `auto_approve=false` e
+   `auto_send=false`).
+4. A extensão reivindica a ação (`claim`), abre a conversa no LinkedIn, escreve e clica em
+   enviar. Em seguida reporta `done`/`failed`/`blocked` (`complete`).
+5. O backend grava a mensagem enviada, o toque e a etapa. Um sync posterior da mesma
+   mensagem é deduplicado.
+
+### 3. Novos leads na busca do LinkedIn
+
+1. O usuário faz a busca de pessoas normalmente no LinkedIn (usa a sessão dele).
+2. No popup, “Capturar busca” lê os cartões de resultado da aba ativa.
+3. O backend deduplica por URL de perfil:
+   - já é lead → apenas atualiza o grau de conexão;
+   - já é candidato → atualiza head/title/local;
+   - novo → entra na aba “Novos leads” como candidato.
+4. O usuário pode importar, dispensar ou convidar. “Convidar” importa o perfil como lead
+   e coloca um convite na fila da extensão.
+
+### 4. Convites de conexão
+
+- Permitidos para leads/candidatos que não sejam 1º grau.
+- Nota opcional limitada a 300 caracteres.
+- Concluído com sucesso → toque “Convite de conexão enviado”, tag `convite-enviado` e
+  etapa `new → contacted`.
+- Limite diário padrão: 10 convites.
+
+## Guardas e segurança
+
+| Guarda | Onde é aplicada |
+| --- | --- |
+| Mensagens somente para 1º grau | Backend (`create_action`, `claim_action`) e extensão (perfil/thread) |
+| Nenhuma credencial do LinkedIn no servidor | Extensão usa o DOM da sessão do próprio usuário |
+| Token individual por usuário | `adk_...` com escopos `linkedin:read` / `linkedin:write` |
+| Aprovação opcional | Ações nascem `pending_approval` por padrão; `auto_send` desliga isso |
+| Limites diários e intervalo | Backend, por usuário e tipo de ação |
+| Idempotência | `idempotency_key` único por usuário e dedupe de mensagens |
+| Uma ação por vez | `claim` serializa a execução; ações presas em `executing` por >15 min voltam para a fila |
+| Falha/checkpoint do LinkedIn | Extensão detecta `/login`, `/authwall` e `/checkpoint` e reporta falha |
+| Pausar integração | `enabled=false` bloqueia criação/execução de mensagens e convites |
+| Sem scraping de não-conexões | Convites/descobertas são ações explícitas; mensagens exigem grau 1 |
+
+A página `/linkedin` também permite gerar o token da extensão com os escopos corretos.
+
+## API
+
+Prefixo: `/api/v1/linkedin`. Aceita sessão do dashboard ou `Authorization: Bearer adk_...`.
+
+| Método | Rota | Escopo | Descrição |
+| --- | --- | --- | --- |
+| GET | `/status` | linkedin:read | Resumo: conexão, conversas, candidatos, ações |
+| GET | `/settings` | linkedin:read | Configurações e presença da extensão |
+| PATCH | `/settings` | linkedin:write | Limites, flags e pausa |
+| POST | `/heartbeat` | linkedin:write | Presença da extensão |
+| POST | `/sync/conversations` | linkedin:write | Snapshot de threads/mensagens |
+| GET | `/conversations` | linkedin:read | Lista de conversas |
+| GET | `/conversations/{id}` | linkedin:read | Detalhe com mensagens |
+| POST | `/conversations/{id}/import` | linkedin:write | Cria vincula lead para o participante |
+| GET | `/actions` | linkedin:read | Fila/histórico de ações |
+| POST | `/actions` | linkedin:write | Cria mensagem, convite ou verificação |
+| POST | `/actions/{id}/approve` | linkedin:write | Aprova ação pendente |
+| POST | `/actions/{id}/cancel` | linkedin:write | Cancela ação pendente/na fila |
+| POST | `/actions/{id}/claim` | linkedin:write | Extensão reivindica a próxima ação |
+| POST | `/actions/{id}/complete` | linkedin:write | Extensão reporta resultado |
+| GET | `/discoveries` | linkedin:read | Perfis descobertos |
+| POST | `/discoveries` | linkedin:write | Captura perfis da busca |
+| POST | `/discoveries/{id}/import` | linkedin:write | Importa como lead |
+| POST | `/discoveries/{id}/dismiss` | linkedin:write | Dispensa perfil |
+| POST | `/discoveries/{id}/invite` | linkedin:write | Importa e enfileira convite |
+
+Exemplo de `POST /actions` para mensagem:
+
+```json
+{
+  "action_type": "message",
+  "conversation_id": "UUID-da-conversa",
+  "message": "Olá Ana, tudo bem? Podemos conversar amanhã?",
+  "auto_approve": true
+}
+```
+
+## Instalação e uso
+
+1. **Suba o backend atualizado** (as novas tabelas são criadas por `init_db` no startup).
+2. **Rebuild do dashboard** para servir a página `/linkedin`:
+   ```bash
+   cd apps/web && pnpm build
+   ```
+3. **Instale a extensão**:
+   - abra `chrome://extensions` (ou `edge://extensions`);
+   - ative “Modo do desenvolvedor”;
+   - “Carregar sem compactação” e selecione `apps/extension`.
+4. **Gere o token** em `/linkedin` → Configuração → “Gerar token da extensão”
+   (escopos `linkedin:read`, `linkedin:write`). Também é possível gerar em
+   Configuração → MCP escolhendo “Integração LinkedIn”.
+5. **Configure o popup**: URL do AntLeads (ex.: `https://lead.uplay.com.br`) e token.
+   Para domínios diferentes dos já declarados no manifest, o Chrome pedirá permissão de
+   acesso ao host.
+6. **Sincronize**: abra o LinkedIn em Mensagens e clique em “Sincronizar conversas” no
+   popup. A extensão usa uma aba de trabalho em segundo plano e pode ser fechada pelo
+   usuário normalmente.
+7. **Capture novos leads**: faça uma busca de pessoas no LinkedIn, deixe a aba ativa e
+   clique em “Capturar busca”.
+8. **Envie**: use a tela `/linkedin` (ou deixe ações na fila). A extensão precisa estar
+   conectada e o navegador aberto.
+
+O alarme do Chrome consulta a fila a cada minuto. O `autoSync` do popup sincroniza até 10
+conversas a cada 15 minutos quando ativado.
+
+## Limitações conhecidas do MVP
+
+- **Seletores do DOM**: o LinkedIn muda classes e estrutura com frequência. Os seletores
+  estão centralizados no início de `apps/extension/content.js` (`..._SELECTORS` e
+  `..._PATTERNS`). Se a leitura ou o envio pararem de funcionar, ajuste-os e recarregue a
+  extensão.
+- **Mensagens de histórico**: a sincronização lê as mensagens carregadas na thread
+  (normalmente as mais recentes), não o histórico completo de anos.
+- **Timestamps**: quando o LinkedIn não expõe um `<time datetime>`, a mensagem é datada no
+  momento do sync.
+- **Sem anexos/áudio/vídeo**: apenas texto.
+- **Sales Navigator**: o manifest já injeta o content script em `/sales/*`, mas os
+  seletores de busca são os da busca padrão de pessoas; Sales Navigator precisará de
+  adaptação.
+- **MCP**: as ferramentas MCP atuais continuam focadas em leads/empresas; a integração
+  LinkedIn é operada pela página `/linkedin` e pela extensão. Os endpoints REST podem ser
+  usados por automações futuras.
+- **Não há webhook do LinkedIn**: a leitura depende de o navegador do usuário visitar ou
+  sincronizar as conversas.
+
+## Riscos e conformidade
+
+Automação de ações no LinkedIn, mesmo via extensão no navegador do usuário e em ritmo
+humano, pode contrariar os termos de uso do LinkedIn e sujeitar a conta a restrições ou
+checkpoints. Este MVP mitiga o risco com:
+
+- uso da sessão real do usuário, sem headless nem armazenamento de cookies;
+- mensagens somente para 1º grau e ações explícitas;
+- limites diários, intervalo mínimo e possibilidade de aprovação manual;
+- interrupção imediata ao detectar login/checkpoint;
+- nenhuma tentativa de contornar captcha ou bloqueios.
+
+Recomendações operacionais: mantenha `auto_send=false` no início, comece com limites
+baixos (ex.: 5–10 mensagens/dia), revise a fila, não envie mensagens idênticas em massa e
+não use a integração para scraping de perfis fora da sua rede. A decisão está registrada
+em [`docs/adr/ADR-linkedin-browser-bridge.md`](adr/ADR-linkedin-browser-bridge.md).
+
+## Testes
+
+```bash
+pytest tests/test_linkedin_integration.py -q
+```
+
+Os testes cobrem normalização de grau/URL, sync idempotente, guarda de 1º grau, regras de
+convite, descoberta/deduplicação/importação, limites diários/idempotência, verificação de
+conexão, escopos do token e autenticação HTTP das rotas.

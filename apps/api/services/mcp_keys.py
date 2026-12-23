@@ -7,7 +7,8 @@ from collections import defaultdict, deque
 from datetime import datetime
 
 TOKEN_PREFIX = "adk_"
-ALLOWED_SCOPES = ["leads:read", "leads:write"]
+ALLOWED_SCOPES = ["leads:read", "leads:write", "linkedin:read", "linkedin:write"]
+DEFAULT_SCOPE_LIST = ["leads:read", "leads:write"]
 DEFAULT_SCOPES = "leads:read,leads:write"
 
 
@@ -71,7 +72,7 @@ mcp_rate_limiter = RateLimiter()
 def normalize_scopes(scopes: list[str] | None) -> list[str]:
     """Validate and deduplicate requested scopes."""
     if scopes is None:
-        return ALLOWED_SCOPES.copy()
+        return DEFAULT_SCOPE_LIST.copy()
     cleaned = [str(scope).strip() for scope in scopes if str(scope).strip()]
     if not cleaned:
         raise ValueError("At least one scope is required")
@@ -87,7 +88,7 @@ def scopes_as_text(scopes: list[str]) -> str:
 
 def scopes_from_text(text: str | None) -> list[str]:
     if not text:
-        return ALLOWED_SCOPES.copy()
+        return DEFAULT_SCOPE_LIST.copy()
     return [scope.strip() for scope in text.split(",") if scope.strip()]
 
 
