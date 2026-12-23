@@ -105,6 +105,9 @@ criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ati
    `contact_info` (`email`, `phone`, `site`, `address`).
 6. Perfis sem lead correspondente retornam aviso; importe/crie o lead antes de capturar.
    O LinkedIn só expõe os dados que o contato compartilhou/estão visíveis na sua conta.
+7. Também funciona com a página `/in/<slug>/overlay/contact-info/` já aberta. Se o lead
+   ainda tiver URL antiga (`/in/ACoAA...`) ou nome com texto de presença, o backend tenta
+   um match único por nome e mostra `Nome`/`LinkedIn` na prévia para correção ao aplicar.
 
 ### 5. Convites de conexão
 

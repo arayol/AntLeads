@@ -622,7 +622,9 @@ async def test_profile_contact_preview_and_apply(db):
     assert preview["applied"] is False
     assert preview["updated_fields"] == []
     fields = {field["field"]: field for field in preview["fields"]}
-    assert set(fields) == {"email", "phone", "site", "address"}
+    assert set(fields) == {"linkedin", "email", "phone", "site", "address"}
+    assert fields["linkedin"]["captured"] == PROFILE_URL
+    assert fields["linkedin"]["current"] == f"{PROFILE_URL}/"
     assert fields["email"]["captured"] == "ana@example.com"
     assert fields["email"]["changed"] is True
     assert fields["email"]["current"] is None
@@ -632,7 +634,14 @@ async def test_profile_contact_preview_and_apply(db):
         db, user, payload.model_copy(update={"apply": True})
     )
     assert applied["applied"] is True
-    assert set(applied["updated_fields"]) == {"email", "phone", "site", "address"}
+    assert set(applied["updated_fields"]) == {
+        "linkedin",
+        "email",
+        "phone",
+        "site",
+        "address",
+    }
+    assert lead.contact_info["linkedin"] == PROFILE_URL
     assert lead.contact_info["email"] == "ana@example.com"
     assert lead.contact_info["phone"] == "+55 11 99999-0000"
     assert lead.contact_info["site"] == "https://ana.example.com"
@@ -655,6 +664,41 @@ async def test_profile_contact_preview_and_apply(db):
     )
     assert missing["matched"] is False
     assert missing["applied"] is False
+
+
+@pytest.mark.asyncio
+async def test_profile_contact_matches_by_name_and_fixes_corrupt_name_and_url(db):
+    user = await _user(db)
+    lead = await _lead(
+        db,
+        url="https://www.linkedin.com/in/ACoAAAmbIrEBjah8bdwhccdd9-_nucqXtObWG5I",
+        degree="1st",
+        name="Simone Oliveira O status está on-line Ativo agora",
+    )
+    payload = LinkedInProfileContactRequest(
+        profile_url="https://www.linkedin.com/in/simone-oliveira76",
+        name="Simone Oliveira",
+    )
+    preview = await service.capture_profile_contact(db, user, payload)
+    assert preview["matched"] is True
+    assert preview["lead_id"] == str(lead.id)
+    assert preview["applied"] is False
+    fields = {field["field"]: field for field in preview["fields"]}
+    assert fields["name"]["current"] == "Simone Oliveira O status está on-line Ativo agora"
+    assert fields["name"]["captured"] == "Simone Oliveira"
+    assert fields["linkedin"]["captured"] == "https://www.linkedin.com/in/simone-oliveira76"
+    assert "email" not in fields
+
+    applied = await service.capture_profile_contact(
+        db, user, payload.model_copy(update={"apply": True})
+    )
+    assert applied["applied"] is True
+    assert set(applied["updated_fields"]) == {"name", "linkedin"}
+    assert lead.name == "Simone Oliveira"
+    assert (
+        lead.contact_info["linkedin"]
+        == "https://www.linkedin.com/in/simone-oliveira76"
+    )
 
 
 async def _find_lead(session, url):

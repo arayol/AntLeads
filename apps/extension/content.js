@@ -90,6 +90,17 @@
     return null;
   }
 
+  function cleanProfileName(value) {
+    const raw = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!raw) return '';
+    return raw
+      .replace(
+        /\s+(?:o status está (?:on-line|online|ativo|ausente|offline)|status is (?:online|offline)|active now|online now)\b.*$/i,
+        ''
+      )
+      .trim();
+  }
+
   function readDegree(root = document) {
     for (const node of queryAllUnique(root, DEGREE_SELECTORS)) {
       const degree = normalizeDegree(textOf(node));
@@ -595,10 +606,10 @@
     ).filter((element) => isVisible(element));
     return (
       dialogs.find((element) =>
-        /contato|contact|e-mail|email|telefone|phone/i.test(textOf(element))
-      ) ||
-      dialogs[0] ||
-      null
+        /contato|contact|e-mail|email|telefone|phone|site|website|endereço|address/i.test(
+          textOf(element)
+        )
+      ) || null
     );
   }
 
@@ -639,6 +650,21 @@
       (anchor) => textOf(anchor)
     );
     for (const phone of phoneLinkTexts) if (phone) phones.add(phone);
+    if (!phones.size) {
+      const phoneLabel = Array.from(
+        modal.querySelectorAll('h2, h3, h4, dt, span, div')
+      ).find(
+        (element) =>
+          /^(telefone|phone|celular|mobile)$/i.test(textOf(element)) &&
+          element.children.length === 0
+      );
+      const container = phoneLabel?.parentElement;
+      if (container) {
+        const value = textOf(container).replace(/^(telefone|phone|celular|mobile)\s*:?\s*/i, '');
+        const match = value.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
+        if (match) phones.add(match[0].trim());
+      }
+    }
 
     let address = null;
     const addressSelectors = [
@@ -695,52 +721,54 @@
     if (!profileUrl) {
       return { ok: false, status: 'failed', detail: 'URL do perfil do LinkedIn inválida.' };
     }
-    const trigger = findContactInfoTrigger();
-    if (!trigger) {
-      return {
-        ok: false,
-        status: 'failed',
-        detail:
-          'Não encontrei o botão "Dados de contato" neste perfil. Ele pode estar restrito ou o layout mudou.',
-      };
+    const isOverlayPage = /\/overlay\/contact-info\/?/.test(window.location.pathname);
+    let modal = null;
+    let openedByUs = false;
+    if (isOverlayPage) {
+      modal =
+        findContactInfoModal() ||
+        document.querySelector('main') ||
+        document.body;
+    } else {
+      const trigger = findContactInfoTrigger();
+      if (!trigger) {
+        return {
+          ok: false,
+          status: 'failed',
+          detail:
+            'Não encontrei o botão "Dados de contato" neste perfil. Abra manualmente a janela Dados de contato ou acesse a URL /overlay/contact-info/ e tente novamente.',
+        };
+      }
+      trigger.click();
+      openedByUs = true;
+      modal = await waitFor(() => findContactInfoModal(), 8000);
+      if (!modal) {
+        return {
+          ok: false,
+          status: 'failed',
+          detail:
+            'A janela de Dados de contato não abriu neste perfil. Se ela abriu numa página /overlay/contact-info/, tente capturar novamente nessa página.',
+        };
+      }
     }
-    trigger.click();
-    const modal = await waitFor(() => findContactInfoModal(), 8000);
     if (!modal) {
-      return {
-        ok: false,
-        status: 'failed',
-        detail: 'A janela de Dados de contato não abriu neste perfil.',
-      };
+      return { ok: false, status: 'failed', detail: 'Conteúdo de Dados de contato não encontrado.' };
     }
     await sleep(450);
     const contact = extractContactInfo(modal);
-    await closeContactInfoModal(modal);
-    if (
-      !contact.emails.length &&
-      !contact.phones.length &&
-      !contact.websites.length &&
-      !contact.address
-    ) {
-      return {
-        ok: false,
-        status: 'failed',
-        detail: 'A janela abriu, mas nenhum dado de contato visível foi encontrado.',
-      };
-    }
-    const name = textOf(document.querySelector('main h1, h1')) || null;
-    const headline =
-      textOf(
-        document.querySelector(
-          '.pv-text-details__left-panel .text-body-medium, .text-body-medium.break-words, main .text-body-medium'
-        )
-      ) || null;
+    if (openedByUs) await closeContactInfoModal(modal);
+    const name = cleanProfileName(textOf(document.querySelector('main h1, h1'))) || null;
+    const cleanHeadline = textOf(
+      document.querySelector(
+        '.pv-text-details__left-panel .text-body-medium, .text-body-medium.break-words, main .text-body-medium'
+      )
+    );
     return {
       ok: true,
       status: 'done',
       profile_url: profileUrl,
       name,
-      headline,
+      headline: cleanHeadline || null,
       ...contact,
     };
   }
@@ -786,13 +814,13 @@
       const url = canonicalProfileUrl(link.href);
       if (!url || seen.has(url)) continue;
       seen.add(url);
-      const name = textOf(
-        card.querySelector(
-          '.entity-result__title-text a span[aria-hidden="true"], .entity-result__title-text, a span[aria-hidden="true"]'
-        ) || link
-      )
-        .split('\n')[0]
-        .trim();
+      const name = cleanProfileName(
+        textOf(
+          card.querySelector(
+            '.entity-result__title-text a span[aria-hidden="true"], .entity-result__title-text, a span[aria-hidden="true"]'
+          ) || link
+        ).split('\n')[0]
+      );
       if (!name || /linkedin member|membro do linkedin/i.test(name)) continue;
       const headline = textOf(card.querySelector('.entity-result__primary-subtitle')) || null;
       const location = textOf(card.querySelector('.entity-result__secondary-subtitle')) || null;

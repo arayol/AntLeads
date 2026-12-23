@@ -9,6 +9,8 @@ messaging anyone outside the user's first-degree network.
 from __future__ import annotations
 
 import hashlib
+import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
@@ -1706,11 +1708,43 @@ async def authenticate_extension_token(
 
 
 CONTACT_FIELDS = (
-    ("email", "E-mail", "emails"),
-    ("phone", "Telefone", "phones"),
-    ("site", "Site", "websites"),
-    ("address", "Endereço", "addresses"),
+    ("email", "E-mail"),
+    ("phone", "Telefone"),
+    ("site", "Site"),
+    ("address", "Endereço"),
 )
+_PRESENCE_SUFFIX_RE = re.compile(
+    r"\s+(?:o status está (?:on-line|online|ativo|ausente|offline)|"
+    r"status is (?:online|offline)|active now|online now)\b.*$",
+    re.IGNORECASE,
+)
+
+
+def _clean_profile_name(value: str | None) -> str | None:
+    raw = " ".join(str(value or "").strip().split())
+    if not raw:
+        return None
+    cleaned = _PRESENCE_SUFFIX_RE.sub("", raw).strip()
+    return cleaned[:200] or None
+
+
+def _normalize_person_name(value: str | None) -> str:
+    raw = _clean_profile_name(value) or ""
+    ascii_value = (
+        unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii").casefold()
+    )
+    return " ".join(re.sub(r"[^a-z0-9\s]", " ", ascii_value).split())
+
+
+async def _find_lead_by_name(db: AsyncSession, name: str | None) -> tuple[LeadORM | None, bool]:
+    key = _normalize_person_name(name)
+    if not key:
+        return None, False
+    rows = await db.execute(select(LeadORM).order_by(LeadORM.created_at))
+    matches = [lead for lead in rows.scalars().all() if _normalize_person_name(lead.name) == key]
+    if len(matches) == 1:
+        return matches[0], False
+    return None, len(matches) > 1
 
 
 def _clean_contact_values(values: list[str] | None, *, max_length: int = 500) -> list[str]:
@@ -1734,11 +1768,31 @@ async def capture_profile_contact(
 ) -> dict:
     """Preview (or apply after approval) contact fields captured from a LinkedIn profile."""
     profile_url = canonical_linkedin_profile_url(payload.profile_url) or payload.profile_url
+    captured_name = _clean_profile_name(payload.name)
     lead = await _find_lead_by_linkedin(db, profile_url)
+    match_method = "linkedin"
+    if lead is None and captured_name:
+        lead, ambiguous = await _find_lead_by_name(db, captured_name)
+        match_method = "name"
+        if ambiguous:
+            return {
+                "matched": False,
+                "lead_id": None,
+                "lead_name": None,
+                "profile_url": profile_url,
+                "fields": [],
+                "captured": {"profile_url": profile_url, "name": captured_name},
+                "applied": False,
+                "updated_fields": [],
+                "detail": (
+                    "Mais de um lead tem este nome; ajuste a URL do LinkedIn do lead "
+                    "ou capture por um perfil com URL correspondente."
+                ),
+            }
     captured = {
         "profile_url": profile_url,
-        "name": (payload.name or "").strip()[:200] or None,
-        "headline": (payload.headline or "").strip()[:500] or None,
+        "name": captured_name,
+        "headline": " ".join((payload.headline or "").strip().split())[:500] or None,
         "emails": _clean_contact_values(payload.emails, max_length=320),
         "phones": _clean_contact_values(payload.phones, max_length=80),
         "websites": _clean_contact_values(payload.websites, max_length=500),
@@ -1754,19 +1808,47 @@ async def capture_profile_contact(
             "captured": captured,
             "applied": False,
             "updated_fields": [],
-            "detail": "Nenhum lead encontrado para este perfil do LinkedIn.",
+            "detail": (
+                "Nenhum lead encontrado para este perfil do LinkedIn. "
+                "Verifique se a URL do LinkedIn ou o nome do lead estão corretos."
+            ),
         }
 
     info = lead.contact_info or {}
+    fields: list[dict] = []
+    updates: dict[str, str] = {}
+    if captured_name and (lead.name or "").strip() != captured_name:
+        fields.append(
+            {
+                "field": "name",
+                "label": "Nome",
+                "current": (lead.name or "").strip() or None,
+                "captured": captured_name,
+                "changed": True,
+            }
+        )
+        updates["name"] = captured_name
+
+    current_linkedin = str(info.get("linkedin") or "").strip() or None
+    if current_linkedin != profile_url:
+        fields.append(
+            {
+                "field": "linkedin",
+                "label": "LinkedIn",
+                "current": current_linkedin,
+                "captured": profile_url,
+                "changed": True,
+            }
+        )
+        updates["linkedin"] = profile_url
+
     candidates = {
         "email": captured["emails"][0] if captured["emails"] else None,
         "phone": captured["phones"][0] if captured["phones"] else None,
         "site": captured["websites"][0] if captured["websites"] else None,
         "address": captured["address"],
     }
-    fields: list[dict] = []
-    updates: dict[str, str] = {}
-    for field, label, _key in CONTACT_FIELDS:
+    for field, label in CONTACT_FIELDS:
         value = candidates.get(field)
         if not value:
             continue
@@ -1785,13 +1867,23 @@ async def capture_profile_contact(
         if changed:
             updates[field] = value
 
+    has_contact_values = any(candidates.values())
     detail = None
-    if not fields:
+    if not has_contact_values and not any(field["changed"] for field in fields):
         detail = "Nenhum dado de contato visível foi encontrado neste perfil."
     applied = False
     updated_fields: list[str] = []
     if payload.apply and updates:
-        _set_lead_contact_info(lead, **updates)
+        new_name = updates.get("name")
+        if new_name:
+            lead.name = new_name
+        contact_updates = {
+            key: value
+            for key, value in updates.items()
+            if key in {"linkedin", "email", "phone", "site", "address"}
+        }
+        if contact_updates:
+            _set_lead_contact_info(lead, **contact_updates)
         lead.updated_at = _utcnow()
         await db.flush()
         applied = True
@@ -1805,6 +1897,7 @@ async def capture_profile_contact(
         "lead_id": str(lead.id),
         "lead_name": lead.name,
         "profile_url": profile_url,
+        "match_method": match_method,
         "fields": fields,
         "captured": captured,
         "applied": applied,
