@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -198,11 +199,43 @@ async def get_or_create_settings(db: AsyncSession, user_id: str) -> LinkedInSett
         select(LinkedInSettingsORM).where(LinkedInSettingsORM.user_id == str(user_id))
     )
     settings = result.scalar_one_or_none()
-    if settings is None:
-        settings = LinkedInSettingsORM(user_id=str(user_id))
-        db.add(settings)
-        await db.flush()
-    return settings
+    if settings is not None:
+        return settings
+    now = _utcnow()
+    values = {
+        "id": uuid4(),
+        "user_id": str(user_id),
+        "enabled": True,
+        "auto_send": False,
+        "auto_qualify_on_reply": False,
+        "auto_create_leads": False,
+        "only_network": True,
+        "daily_message_limit": 20,
+        "daily_invite_limit": 10,
+        "min_interval_seconds": 180,
+        "created_at": now,
+        "updated_at": now,
+    }
+    dialect = db.bind.dialect.name if db.bind is not None else ""
+    if dialect == "sqlite":
+        # The dashboard requests status, settings and conversations in parallel; the
+        # first visit for a user must not race on the unique user_id constraint.
+        statement = insert(LinkedInSettingsORM).values(**values).prefix_with("OR IGNORE")
+        await db.execute(statement)
+    else:
+        try:
+            async with db.begin_nested():
+                db.add(LinkedInSettingsORM(**values))
+                await db.flush()
+        except IntegrityError:
+            pass
+    result = await db.execute(
+        select(LinkedInSettingsORM).where(LinkedInSettingsORM.user_id == str(user_id))
+    )
+    created = result.scalar_one_or_none()
+    if created is None:
+        raise LinkedInError("Não foi possível carregar as configurações do LinkedIn.")
+    return created
 
 
 def serialize_settings(settings: LinkedInSettingsORM) -> dict:
