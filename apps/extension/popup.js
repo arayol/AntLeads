@@ -7,6 +7,12 @@ const els = {
   openAntleads: document.getElementById('open-antleads'),
   sync: document.getElementById('sync'),
   capture: document.getElementById('capture'),
+  captureContact: document.getElementById('capture-contact'),
+  contactCard: document.getElementById('contact-card'),
+  contactLead: document.getElementById('contact-lead'),
+  contactPreview: document.getElementById('contact-preview'),
+  applyContact: document.getElementById('apply-contact'),
+  contactNote: document.getElementById('contact-note'),
   poll: document.getElementById('poll'),
   dot: document.getElementById('connection-dot'),
   logs: document.getElementById('logs'),
@@ -17,6 +23,7 @@ const els = {
 };
 
 let currentBaseUrl = 'https://lead.uplay.com.br';
+let contactPayload = null;
 
 function sendMessage(message) {
   return chrome.runtime.sendMessage(message).then((response) => {
@@ -207,6 +214,72 @@ els.capture.addEventListener('click', async () => {
       'success'
     );
     await refreshState();
+    await refreshRemoteStatus();
+  });
+});
+
+function renderContactPreview(response) {
+  const result = response?.result || {};
+  const payload = response?.payload || null;
+  contactPayload = payload;
+  els.contactCard.hidden = false;
+  els.contactPreview.innerHTML = '';
+  els.applyContact.hidden = true;
+  els.applyContact.disabled = false;
+  els.contactLead.textContent = result.matched
+    ? `Lead: ${result.lead_name || result.lead_id || '—'} · ${result.profile_url || ''}`
+    : `Nenhum lead encontrado para ${result.profile_url || 'este perfil'}.`;
+  els.contactNote.textContent = result.detail || '';
+  for (const field of result.fields || []) {
+    const row = document.createElement('div');
+    row.className = 'contact-field';
+    const label = document.createElement('strong');
+    label.textContent = field.label || field.field;
+    const current = document.createElement('span');
+    current.className = 'contact-current';
+    current.textContent = `Atual: ${field.current || '—'}`;
+    const captured = document.createElement('span');
+    captured.className = 'contact-captured';
+    captured.textContent = `Capturado: ${field.captured || '—'}`;
+    row.append(label, current, captured);
+    els.contactPreview.appendChild(row);
+  }
+  const hasChanges = (result.fields || []).some((field) => field.changed);
+  if (result.matched && hasChanges) {
+    els.applyContact.hidden = false;
+    els.contactNote.textContent =
+      result.detail || 'Revise os dados acima e clique em “Aplicar ao lead” para confirmar.';
+  } else if (result.matched) {
+    els.contactNote.textContent =
+      result.detail || 'Os dados capturados já estão iguais aos do lead.';
+  }
+}
+
+els.captureContact.addEventListener('click', async () => {
+  await withButton(els.captureContact, async () => {
+    showMessage('Lendo dados de contato do perfil...');
+    const response = await sendMessage({ type: 'CAPTURE_PROFILE_CONTACT' });
+    renderContactPreview(response);
+    showMessage('Dados de contato capturados. Revise antes de aplicar.', 'success');
+    await refreshState();
+  });
+});
+
+els.applyContact.addEventListener('click', async () => {
+  if (!contactPayload) return;
+  await withButton(els.applyContact, async () => {
+    showMessage('Aplicando dados ao lead...');
+    const response = await sendMessage({
+      type: 'APPLY_PROFILE_CONTACT',
+      payload: contactPayload,
+    });
+    const result = response.result || {};
+    els.applyContact.hidden = true;
+    els.contactNote.textContent = `Dados aplicados: ${
+      (result.updated_fields || []).join(', ') || 'nenhuma alteração'
+    }.`;
+    showMessage('Dados de contato aplicados ao lead.', 'success');
+    contactPayload = null;
     await refreshRemoteStatus();
   });
 });

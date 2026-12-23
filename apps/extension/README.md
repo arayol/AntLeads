@@ -17,6 +17,9 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao AntLeads
   trabalho em segundo plano e envia os snapshots ao AntLeads. O backend deduplica.
 - **Capturar busca**: leia a aba ativa de busca de pessoas do LinkedIn e envia os perfis
   para a aba “Novos leads” do AntLeads.
+- **Capturar dados do perfil**: com um perfil do LinkedIn aberto na aba ativa, lê a janela
+  “Dados de contato” e envia e-mail, telefone, sites e endereço visíveis para o AntLeads.
+  A gravação exige confirmação do popup (“Aplicar ao lead”).
 - **Processar fila agora**: executa imediatamente a próxima ação aprovada/na fila. O alarme
   também consulta a fila a cada minuto.
 - **Sincronizar automaticamente**: a cada ~15 minutos sincroniza até 10 conversas.

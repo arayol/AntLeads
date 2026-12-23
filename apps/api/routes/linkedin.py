@@ -27,6 +27,8 @@ from packages.core.schemas.linkedin import (
     LinkedInDiscoveryRequest,
     LinkedInDiscoveryResponse,
     LinkedInHeartbeatRequest,
+    LinkedInProfileContactRequest,
+    LinkedInProfileContactResponse,
     LinkedInSettingsUpdate,
     LinkedInSyncRequest,
     LinkedInSyncResponse,
@@ -271,6 +273,19 @@ async def dismiss_discovery(
     candidate = await linkedin_service.dismiss_candidate(db, user, candidate_id)
     await db.commit()
     return linkedin_service.serialize_candidate(candidate)
+
+
+@router.post("/profile/contact", response_model=LinkedInProfileContactResponse)
+async def capture_profile_contact(
+    payload: LinkedInProfileContactRequest,
+    user: UserORM = Depends(get_linkedin_writer),
+    db: AsyncSession = Depends(get_db),
+):
+    """Preview or apply contact details captured from a LinkedIn profile modal."""
+    result = await linkedin_service.capture_profile_contact(db, user, payload)
+    if payload.apply and result.get("applied"):
+        await db.commit()
+    return result
 
 
 @router.post("/discoveries/{candidate_id}/invite", status_code=201)

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "AntLeads LinkedIn Bridge",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Conecta o LinkedIn já logado no seu navegador ao AntLeads: sincroniza conversas, atualiza o pipeline e executa mensagens/convites aprovados.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [

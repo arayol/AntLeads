@@ -562,6 +562,189 @@
     return { ok: false, status: 'failed', detail: `Tipo de ação desconhecido: ${action.action_type}` };
   }
 
+  function findContactInfoTrigger() {
+    const direct = document.querySelector('a[href*="/overlay/contact-info/"]');
+    if (direct && isVisible(direct)) return direct;
+    const patterns = [
+      /dados de contato/i,
+      /contact info/i,
+      /informações de contato/i,
+      /contact details/i,
+    ];
+    const elements = Array.from(
+      document.querySelectorAll('a, button, [role="button"]')
+    );
+    for (const element of elements) {
+      if (!isVisible(element) || element.disabled) continue;
+      const labels = [
+        element.getAttribute('aria-label') || '',
+        element.getAttribute('title') || '',
+        textOf(element),
+      ];
+      for (const label of labels) {
+        if (!label) continue;
+        if (patterns.some((pattern) => pattern.test(label))) return element;
+      }
+    }
+    return null;
+  }
+
+  function findContactInfoModal() {
+    const dialogs = Array.from(
+      document.querySelectorAll('[role="dialog"], .artdeco-modal, .pv-contact-info')
+    ).filter((element) => isVisible(element));
+    return (
+      dialogs.find((element) =>
+        /contato|contact|e-mail|email|telefone|phone/i.test(textOf(element))
+      ) ||
+      dialogs[0] ||
+      null
+    );
+  }
+
+  function extractContactInfo(modal) {
+    const emails = new Set();
+    const phones = new Set();
+    const websites = new Set();
+    for (const anchor of modal.querySelectorAll('a[href]')) {
+      const href = anchor.getAttribute('href') || '';
+      if (/^mailto:/i.test(href)) {
+        const value = decodeURIComponent(href.slice(7)).split('?')[0].trim();
+        if (value.includes('@')) emails.add(value);
+      } else if (/^tel:/i.test(href)) {
+        const value = decodeURIComponent(href.slice(4)).trim();
+        if (value) phones.add(value);
+      } else if (/^https?:\/\//i.test(href)) {
+        try {
+          const url = new URL(href, window.location.origin);
+          if (!/(^|\.)linkedin\.com$/i.test(url.hostname)) websites.add(url.href);
+          for (const key of ['url', 'redirect']) {
+            const target = url.searchParams.get(key);
+            if (target && /^https?:\/\//i.test(target)) {
+              const targetUrl = new URL(target);
+              if (!/(^|\.)linkedin\.com$/i.test(targetUrl.hostname)) {
+                websites.add(targetUrl.href);
+              }
+            }
+          }
+        } catch {
+          /* ignore malformed URLs */
+        }
+      }
+    }
+    const modalText = modal.innerText || '';
+    const emailMatches = modalText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+    for (const email of emailMatches) emails.add(email.trim());
+    const phoneLinkTexts = Array.from(modal.querySelectorAll('a[href^="tel:"]')).map(
+      (anchor) => textOf(anchor)
+    );
+    for (const phone of phoneLinkTexts) if (phone) phones.add(phone);
+
+    let address = null;
+    const addressSelectors = [
+      '[class*="contact-info__address"]',
+      '[class*="pv-contact-info__contact-type--address"]',
+      '[data-test-id*="address"]',
+    ];
+    const addressElement = queryFirst(modal, addressSelectors);
+    if (addressElement) {
+      address = textOf(addressElement) || null;
+    }
+    if (!address) {
+      const label = Array.from(modal.querySelectorAll('h2, h3, h4, dt, span, div')).find(
+        (element) => /^(endereço|address)$/i.test(textOf(element)) && element.children.length === 0
+      );
+      const container = label?.parentElement;
+      if (container) {
+        const value = textOf(container).replace(/^(endereço|address)\s*:?\s*/i, '');
+        if (value && value.length <= 500 && !/^(endereço|address)$/i.test(value)) {
+          address = value;
+        }
+      }
+    }
+    return {
+      emails: Array.from(emails),
+      phones: Array.from(phones),
+      websites: Array.from(websites),
+      address,
+    };
+  }
+
+  async function closeContactInfoModal(modal) {
+    const closeButton =
+      modal.querySelector(
+        'button[aria-label*="Fechar"], button[aria-label*="Dismiss"], button[aria-label*="Close"], .artdeco-modal__dismiss'
+      ) || modal.querySelector('button');
+    if (closeButton) {
+      closeButton.click();
+    } else {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    }
+    await sleep(250);
+  }
+
+  async function captureContactInfo() {
+    if (!window.location.pathname.startsWith('/in/')) {
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'Abra um perfil do LinkedIn (/in/...) na aba ativa antes de capturar.',
+      };
+    }
+    const profileUrl = canonicalProfileUrl(window.location.href);
+    if (!profileUrl) {
+      return { ok: false, status: 'failed', detail: 'URL do perfil do LinkedIn inválida.' };
+    }
+    const trigger = findContactInfoTrigger();
+    if (!trigger) {
+      return {
+        ok: false,
+        status: 'failed',
+        detail:
+          'Não encontrei o botão "Dados de contato" neste perfil. Ele pode estar restrito ou o layout mudou.',
+      };
+    }
+    trigger.click();
+    const modal = await waitFor(() => findContactInfoModal(), 8000);
+    if (!modal) {
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'A janela de Dados de contato não abriu neste perfil.',
+      };
+    }
+    await sleep(450);
+    const contact = extractContactInfo(modal);
+    await closeContactInfoModal(modal);
+    if (
+      !contact.emails.length &&
+      !contact.phones.length &&
+      !contact.websites.length &&
+      !contact.address
+    ) {
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'A janela abriu, mas nenhum dado de contato visível foi encontrado.',
+      };
+    }
+    const name = textOf(document.querySelector('main h1, h1')) || null;
+    const headline =
+      textOf(
+        document.querySelector(
+          '.pv-text-details__left-panel .text-body-medium, .text-body-medium.break-words, main .text-body-medium'
+        )
+      ) || null;
+    return {
+      ok: true,
+      status: 'done',
+      profile_url: profileUrl,
+      name,
+      headline,
+      ...contact,
+    };
+  }
+
   function extractThreadLinks(max = 25) {
     const seen = new Set();
     const links = [];
@@ -686,6 +869,14 @@
     if (message.type === 'EXTRACT_SEARCH_RESULTS') {
       respond(extractSearchResults(message.max || 50));
       return;
+    }
+    if (message.type === 'CAPTURE_CONTACT_INFO') {
+      captureContactInfo()
+        .then(respond)
+        .catch((error) =>
+          respond({ ok: false, status: 'failed', detail: String(error?.message || error) })
+        );
+      return true;
     }
   });
 

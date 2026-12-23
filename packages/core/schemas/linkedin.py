@@ -152,6 +152,46 @@ class LinkedInCandidateInviteRequest(BaseModel):
     note: str | None = Field(default=None, max_length=300)
     auto_approve: bool = False
 
+class LinkedInProfileContactRequest(BaseModel):
+    """Contact details visible in a LinkedIn profile's Contact info modal."""
+
+    profile_url: str = Field(..., min_length=5, max_length=500)
+    name: str | None = Field(default=None, max_length=200)
+    headline: str | None = Field(default=None, max_length=500)
+    emails: list[str] = Field(default_factory=list, max_length=20)
+    phones: list[str] = Field(default_factory=list, max_length=20)
+    websites: list[str] = Field(default_factory=list, max_length=20)
+    address: str | None = Field(default=None, max_length=500)
+    apply: bool = False
+
+    @field_validator("profile_url", mode="after")
+    @classmethod
+    def canonicalize_profile_url(cls, value):
+        canonical = canonical_linkedin_profile_url(value)
+        if not canonical or "/in/" not in canonical or "linkedin.com/" not in canonical:
+            raise ValueError("profile_url must be a LinkedIn profile URL")
+        return canonical
+
+
+class LinkedInProfileContactField(BaseModel):
+    field: str
+    label: str
+    current: str | None = None
+    captured: str | None = None
+    changed: bool = False
+
+
+class LinkedInProfileContactResponse(BaseModel):
+    matched: bool
+    lead_id: str | None = None
+    lead_name: str | None = None
+    profile_url: str
+    fields: list[LinkedInProfileContactField] = Field(default_factory=list)
+    captured: dict = Field(default_factory=dict)
+    applied: bool = False
+    updated_fields: list[str] = Field(default_factory=list)
+    detail: str | None = None
+
 
 class LinkedInSettingsUpdate(BaseModel):
     """Per-user LinkedIn integration settings."""

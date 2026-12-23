@@ -389,6 +389,46 @@ async function captureSearchResults() {
   return result;
 }
 
+async function captureProfileContact() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (
+    !tab ||
+    !tab.id ||
+    !tab.url ||
+    !/^https:\/\/www\.linkedin\.com\/in\//.test(tab.url)
+  ) {
+    throw new Error('Abra um perfil do LinkedIn (/in/...) na aba ativa antes de capturar.');
+  }
+  let captured;
+  try {
+    captured = await sendToTab(tab.id, { type: 'CAPTURE_CONTACT_INFO' }, 20000);
+  } catch (error) {
+    throw new Error(`Não foi possível ler o perfil: ${error.message}`);
+  }
+  if (!captured || !captured.ok) {
+    throw new Error(captured?.detail || 'Não foi possível capturar os dados de contato.');
+  }
+  const payload = {
+    profile_url: captured.profile_url,
+    name: captured.name || null,
+    headline: captured.headline || null,
+    emails: captured.emails || [],
+    phones: captured.phones || [],
+    websites: captured.websites || [],
+    address: captured.address || null,
+  };
+  const result = await apiRequest('/linkedin/profile/contact', {
+    method: 'POST',
+    body: { ...payload, apply: false },
+  });
+  await addLog(
+    result.matched
+      ? `Dados de contato capturados para ${result.lead_name || payload.profile_url}.`
+      : 'Dados de contato capturados, mas nenhum lead correspondente foi encontrado.'
+  );
+  return { result, payload };
+}
+
 chrome.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== POLL_ALARM) return;
   await heartbeat();
@@ -494,6 +534,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     return respond(async () => {
       await heartbeat();
       const result = await withWorkLock(() => pollActions());
+      return { result };
+    });
+  }
+  if (message.type === 'CAPTURE_PROFILE_CONTACT') {
+    return respond(async () => captureProfileContact());
+  }
+  if (message.type === 'APPLY_PROFILE_CONTACT') {
+    return respond(async () => {
+      if (!message.payload || !message.payload.profile_url) {
+        throw new Error('Nenhum dado capturado para aplicar.');
+      }
+      const result = await apiRequest('/linkedin/profile/contact', {
+        method: 'POST',
+        body: { ...message.payload, apply: true },
+      });
+      await addLog(
+        `Dados de contato aplicados: ${
+          (result.updated_fields || []).join(', ') || 'nenhuma alteração'
+        }.`
+      );
       return { result };
     });
   }

@@ -48,11 +48,25 @@
         <button id="sync" type="button">Sincronizar conversas</button>
         <button id="capture" type="button">Capturar busca</button>
       </div>
+      <button id="capture-contact" type="button" class="wide">
+        Capturar dados do perfil
+      </button>
       <button id="poll" type="button" class="wide">Processar fila agora</button>
       <p class="hint">
         A captura lê a aba ativa de busca de pessoas do LinkedIn. A sincronização abre uma aba de
-        trabalho do LinkedIn (pode ficar em segundo plano).
+        trabalho do LinkedIn (pode ficar em segundo plano). Para dados de contato, abra o perfil
+        do LinkedIn na aba ativa e use “Capturar dados do perfil”.
       </p>
+    </section>
+
+    <section class="card" id="contact-card" hidden>
+      <h2>Dados de contato do perfil</h2>
+      <p id="contact-lead" class="hint"></p>
+      <div id="contact-preview" class="contact-preview"></div>
+      <button id="apply-contact" type="button" class="primary wide" hidden>
+        Aplicar ao lead
+      </button>
+      <p id="contact-note" class="hint"></p>
     </section>
 
     <section class="card" id="remote-card" hidden>

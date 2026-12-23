@@ -65,6 +65,7 @@ from packages.core.schemas.linkedin import (
     LinkedInDiscoveryProfile,
     LinkedInDiscoveryRequest,
     LinkedInHeartbeatRequest,
+    LinkedInProfileContactRequest,
     LinkedInSettingsUpdate,
     LinkedInSyncRequest,
 )
@@ -1702,6 +1703,114 @@ async def authenticate_extension_token(
     db.add(McpKeyUsageORM(key_id=str(key.id), used_at=now, action=f"linkedin:{required_scope}"))
     await db.flush()
     return user
+
+
+CONTACT_FIELDS = (
+    ("email", "E-mail", "emails"),
+    ("phone", "Telefone", "phones"),
+    ("site", "Site", "websites"),
+    ("address", "Endereço", "addresses"),
+)
+
+
+def _clean_contact_values(values: list[str] | None, *, max_length: int = 500) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in values or []:
+        value = " ".join(str(raw or "").strip().split())
+        if not value:
+            continue
+        value = value[:max_length]
+        key = value.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append(value)
+    return cleaned
+
+
+async def capture_profile_contact(
+    db: AsyncSession, user: UserORM, payload: LinkedInProfileContactRequest
+) -> dict:
+    """Preview (or apply after approval) contact fields captured from a LinkedIn profile."""
+    profile_url = canonical_linkedin_profile_url(payload.profile_url) or payload.profile_url
+    lead = await _find_lead_by_linkedin(db, profile_url)
+    captured = {
+        "profile_url": profile_url,
+        "name": (payload.name or "").strip()[:200] or None,
+        "headline": (payload.headline or "").strip()[:500] or None,
+        "emails": _clean_contact_values(payload.emails, max_length=320),
+        "phones": _clean_contact_values(payload.phones, max_length=80),
+        "websites": _clean_contact_values(payload.websites, max_length=500),
+        "address": " ".join((payload.address or "").strip().split())[:500] or None,
+    }
+    if lead is None:
+        return {
+            "matched": False,
+            "lead_id": None,
+            "lead_name": None,
+            "profile_url": profile_url,
+            "fields": [],
+            "captured": captured,
+            "applied": False,
+            "updated_fields": [],
+            "detail": "Nenhum lead encontrado para este perfil do LinkedIn.",
+        }
+
+    info = lead.contact_info or {}
+    candidates = {
+        "email": captured["emails"][0] if captured["emails"] else None,
+        "phone": captured["phones"][0] if captured["phones"] else None,
+        "site": captured["websites"][0] if captured["websites"] else None,
+        "address": captured["address"],
+    }
+    fields: list[dict] = []
+    updates: dict[str, str] = {}
+    for field, label, _key in CONTACT_FIELDS:
+        value = candidates.get(field)
+        if not value:
+            continue
+        current = info.get(field)
+        current_text = str(current).strip() if current not in (None, "") else None
+        changed = current_text != value
+        fields.append(
+            {
+                "field": field,
+                "label": label,
+                "current": current_text,
+                "captured": value,
+                "changed": changed,
+            }
+        )
+        if changed:
+            updates[field] = value
+
+    detail = None
+    if not fields:
+        detail = "Nenhum dado de contato visível foi encontrado neste perfil."
+    applied = False
+    updated_fields: list[str] = []
+    if payload.apply and updates:
+        _set_lead_contact_info(lead, **updates)
+        lead.updated_at = _utcnow()
+        await db.flush()
+        applied = True
+        updated_fields = list(updates)
+    elif payload.apply and not updates:
+        applied = True
+        detail = detail or "Os dados capturados já estão iguais aos do lead."
+
+    return {
+        "matched": True,
+        "lead_id": str(lead.id),
+        "lead_name": lead.name,
+        "profile_url": profile_url,
+        "fields": fields,
+        "captured": captured,
+        "applied": applied,
+        "updated_fields": updated_fields,
+        "detail": detail,
+    }
 
 
 async def trigger_stage_tasks(db: AsyncSession, stage_changes: list[dict]) -> None:

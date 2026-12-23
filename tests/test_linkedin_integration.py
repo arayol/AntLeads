@@ -38,6 +38,7 @@ from packages.core.schemas.linkedin import (
     LinkedInDiscoveryProfile,
     LinkedInDiscoveryRequest,
     LinkedInMessageInput,
+    LinkedInProfileContactRequest,
     LinkedInSettingsUpdate,
     LinkedInSyncRequest,
 )
@@ -600,6 +601,60 @@ async def test_identical_action_messages_are_both_recorded(db):
 
 def test_candidate_invite_defaults_to_manual_approval():
     assert LinkedInCandidateInviteRequest(note="Vamos nos conectar?").auto_approve is False
+
+
+@pytest.mark.asyncio
+async def test_profile_contact_preview_and_apply(db):
+    user = await _user(db)
+    lead = await _lead(db, url=f"{PROFILE_URL}/", degree="1st")
+    payload = LinkedInProfileContactRequest(
+        profile_url=PROFILE_URL,
+        name="Ana Souza",
+        headline="Diretora de Compras",
+        emails=["ana@example.com", "ANA@example.com"],
+        phones=["+55 11 99999-0000"],
+        websites=["https://ana.example.com"],
+        address="Av. Paulista, 1000 - São Paulo",
+    )
+    preview = await service.capture_profile_contact(db, user, payload)
+    assert preview["matched"] is True
+    assert preview["lead_id"] == str(lead.id)
+    assert preview["applied"] is False
+    assert preview["updated_fields"] == []
+    fields = {field["field"]: field for field in preview["fields"]}
+    assert set(fields) == {"email", "phone", "site", "address"}
+    assert fields["email"]["captured"] == "ana@example.com"
+    assert fields["email"]["changed"] is True
+    assert fields["email"]["current"] is None
+    assert "email" not in (lead.contact_info or {})
+
+    applied = await service.capture_profile_contact(
+        db, user, payload.model_copy(update={"apply": True})
+    )
+    assert applied["applied"] is True
+    assert set(applied["updated_fields"]) == {"email", "phone", "site", "address"}
+    assert lead.contact_info["email"] == "ana@example.com"
+    assert lead.contact_info["phone"] == "+55 11 99999-0000"
+    assert lead.contact_info["site"] == "https://ana.example.com"
+    assert lead.contact_info["address"] == "Av. Paulista, 1000 - São Paulo"
+
+    again = await service.capture_profile_contact(
+        db, user, payload.model_copy(update={"apply": True})
+    )
+    assert again["applied"] is True
+    assert again["updated_fields"] == []
+    assert all(not field["changed"] for field in again["fields"])
+
+    missing = await service.capture_profile_contact(
+        db,
+        user,
+        LinkedInProfileContactRequest(
+            profile_url="https://www.linkedin.com/in/nao-existe",
+            emails=["x@example.com"],
+        ),
+    )
+    assert missing["matched"] is False
+    assert missing["applied"] is False
 
 
 async def _find_lead(session, url):

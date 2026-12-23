@@ -93,7 +93,20 @@ criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ati
 4. O usuário pode importar, dispensar ou convidar. “Convidar” importa o perfil como lead
    e coloca um convite na fila da extensão.
 
-### 4. Convites de conexão
+### 4. Dados de contato do perfil
+
+1. Abra o perfil do contato no LinkedIn (conexão de 1º grau ou perfil visível).
+2. No popup da extensão, clique em **Capturar dados do perfil**.
+3. A extensão abre a janela **Dados de contato** do LinkedIn, lê e-mail, telefone, sites e
+   endereço visíveis e envia para o backend.
+4. O backend localiza o lead pela URL canônica do perfil e devolve uma **prévia** com
+   valor atual × valor capturado. Nada é gravado ainda.
+5. Revise a prévia no popup e clique em **Aplicar ao lead** para confirmar a gravação em
+   `contact_info` (`email`, `phone`, `site`, `address`).
+6. Perfis sem lead correspondente retornam aviso; importe/crie o lead antes de capturar.
+   O LinkedIn só expõe os dados que o contato compartilhou/estão visíveis na sua conta.
+
+### 5. Convites de conexão
 
 - Permitidos para leads/candidatos que não sejam 1º grau.
 - Nota opcional limitada a 300 caracteres.
@@ -143,6 +156,7 @@ Prefixo: `/api/v1/linkedin`. Aceita sessão do dashboard ou `Authorization: Bear
 | POST | `/discoveries/{id}/import` | linkedin:write | Importa como lead |
 | POST | `/discoveries/{id}/dismiss` | linkedin:write | Dispensa perfil |
 | POST | `/discoveries/{id}/invite` | linkedin:write | Importa e enfileira convite |
+| POST | `/profile/contact` | linkedin:write | Captura (prévia) e, com `apply=true`, aplica dados de contato visíveis de um perfil |
 
 Exemplo de `POST /actions` para mensagem:
 
