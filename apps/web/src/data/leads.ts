@@ -71,6 +71,30 @@ export function normalizeLinkedInUrl(value: string): string {
   }
 }
 
+export function normalizeWebsiteUrl(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return ''
+  const explicitHttp = /^https?:\/\//i.test(trimmed)
+  const hasOtherScheme =
+    !explicitHttp &&
+    /^[a-z][a-z0-9+.-]*:/i.test(trimmed) &&
+    !/^[^/:]+:\d+(?:[/?#]|$)/.test(trimmed)
+  if (hasOtherScheme) return ''
+  const candidate = explicitHttp
+    ? trimmed
+    : trimmed.startsWith('//')
+      ? `https:${trimmed}`
+      : `https://${trimmed}`
+  try {
+    const url = new URL(candidate)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return ''
+    if (!url.hostname) return ''
+    return url.toString()
+  } catch {
+    return ''
+  }
+}
+
 export function parseMoneyBR(value: string | number | null | undefined): number {
   if (typeof value === 'number') return Number.isFinite(value) ? value : 0
   const raw = String(value ?? '').trim()

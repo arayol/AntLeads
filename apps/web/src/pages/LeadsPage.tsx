@@ -29,6 +29,7 @@ import {
   isOpenLead,
   isValidEmail,
   normalizeLinkedInUrl,
+  normalizeWebsiteUrl,
   parseMoneyBR,
   todayISO,
   type LeadViewMode,
@@ -1197,8 +1198,9 @@ function LeadDrawer({
   }
 
   const openExternal = (url: string) => {
-    if (!url) return
-    window.open(url, '_blank', 'noopener,noreferrer')
+    const target = normalizeWebsiteUrl(url)
+    if (!target) return
+    window.open(target, '_blank', 'noopener,noreferrer')
   }
 
   const titleId = `lf-lead-title-${lead.id}`
@@ -1408,12 +1410,16 @@ function LeadDrawer({
                   placeholder="https://"
                   value={site}
                   onChange={(event) => setSite(event.target.value)}
+                  onBlur={() => {
+                    const normalized = normalizeWebsiteUrl(site)
+                    if (normalized) setSite(normalized)
+                  }}
                 />
                 <button
                   type="button"
                   className="lf-btn"
                   disabled={!site.trim()}
-                  onClick={() => openExternal(site.trim())}
+                  onClick={() => openExternal(site)}
                 >
                   {t('Open site')}
                 </button>
