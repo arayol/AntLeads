@@ -308,12 +308,35 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
   const tabId = await ensureWorkTab();
   await navigateAndWait(tabId, 'https://www.linkedin.com/messaging/');
-  const extraction = await sendToTab(tabId, {
-    type: 'EXTRACT_THREAD_LINKS',
-    max: maxConversations,
-  });
+  let extraction = { links: [], debug: {} };
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      const response = await sendToTab(
+        tabId,
+        { type: 'EXTRACT_THREAD_LINKS', max: maxConversations },
+        5000
+      );
+      if (response) extraction = response;
+    } catch (error) {
+      extraction = {
+        links: [],
+        debug: { error: String(error?.message || error) },
+      };
+    }
+    if ((extraction.links || []).length) break;
+    await sleep(1500);
+  }
   const links = extraction?.links || [];
-  await addLog(`Sincronizando ${links.length} conversa(s) do LinkedIn...`);
+  if (!links.length) {
+    const debug = extraction?.debug || {};
+    await addLog(
+      `Nenhum link de conversa encontrado em ${debug.path || 'página desconhecida'} ` +
+        `(threadAnchors=${debug.threadAnchors ?? '?'}, messagingAnchors=${debug.messagingAnchors ?? '?'})` +
+        `${debug.error ? `: ${debug.error}` : ''}. Confirme se o LinkedIn está logado e abra Mensagens.`
+    );
+  } else {
+    await addLog(`Sincronizando ${links.length} conversa(s) do LinkedIn...`);
+  }
   let totalConversations = 0;
   let totalMessages = 0;
   for (const link of links) {

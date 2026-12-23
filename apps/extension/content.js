@@ -565,7 +565,8 @@
   function extractThreadLinks(max = 25) {
     const seen = new Set();
     const links = [];
-    for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
+    const threadAnchors = document.querySelectorAll('a[href*="/messaging/thread/"]');
+    for (const anchor of threadAnchors) {
       try {
         const url = new URL(anchor.href, window.location.origin);
         const clean = `${url.origin}${url.pathname}`;
@@ -577,7 +578,15 @@
       }
       if (links.length >= max) break;
     }
-    return links;
+    return {
+      links,
+      debug: {
+        path: window.location.pathname,
+        title: document.title,
+        threadAnchors: threadAnchors.length,
+        messagingAnchors: document.querySelectorAll('a[href*="/messaging/"]').length,
+      },
+    };
   }
 
   function extractSearchResults(max = 50) {
