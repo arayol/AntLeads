@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>AntLeads LinkedIn Bridge</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>AntLeads</h1>
+        <p>LinkedIn Bridge</p>
+      </div>
+      <span id="connection-dot" class="dot" title="Status"></span>
+    </header>
+
+    <section class="card">
+      <label for="base-url">URL do AntLeads</label>
+      <input id="base-url" type="url" placeholder="https://lead.uplay.com.br" />
+
+      <label for="token">Token da extensão</label>
+      <input id="token" type="password" placeholder="adk_..." autocomplete="off" />
+
+      <div class="checks">
+        <label class="check">
+          <input id="enabled" type="checkbox" />
+          <span>Extensão ativa</span>
+        </label>
+        <label class="check">
+          <input id="auto-sync" type="checkbox" />
+          <span>Sincronizar automaticamente (15 min)</span>
+        </label>
+      </div>
+
+      <div class="row">
+        <button id="save" class="primary" type="button">Salvar</button>
+        <button id="open-antleads" type="button">Abrir AntLeads</button>
+      </div>
+      <p class="hint">
+        Gere o token em <strong>Configuração → MCP</strong> (permissões LinkedIn) ou na página
+        LinkedIn do AntLeads. O token fica apenas neste navegador.
+      </p>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <button id="sync" type="button">Sincronizar conversas</button>
+        <button id="capture" type="button">Capturar busca</button>
+      </div>
+      <button id="poll" type="button" class="wide">Processar fila agora</button>
+      <p class="hint">
+        A captura lê a aba ativa de busca de pessoas do LinkedIn. A sincronização abre uma aba de
+        trabalho do LinkedIn (pode ficar em segundo plano).
+      </p>
+    </section>
+
+    <section class="card" id="remote-card" hidden>
+      <h2>Status no AntLeads</h2>
+      <div id="remote-status" class="status-grid"></div>
+    </section>
+
+    <section class="card">
+      <h2>Últimos eventos</h2>
+      <div id="logs" class="logs"></div>
+      <p id="footer-status" class="hint"></p>
+    </section>
+
+    <div id="message" class="message" role="status" aria-live="polite"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>

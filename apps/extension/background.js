@@ -1,0 +1,511 @@
+/* AntLeads LinkedIn Bridge service worker.
+ * Polls the AntLeads outbox, executes one action at a time in a dedicated LinkedIn tab and
+ * reports the result. Also syncs threads and discovered profiles when the user asks.
+ */
+
+const DEFAULTS = {
+  antleadsBaseUrl: 'https://lead.uplay.com.br',
+  antleadsToken: '',
+  enabled: true,
+  autoSync: false,
+  lastSyncAt: null,
+  lastHeartbeatAt: null,
+  workTabId: null,
+  logs: [],
+};
+const MAX_LOG_ENTRIES = 30;
+const SYNC_MAX_CONVERSATIONS = 25;
+const POLL_ALARM = 'antleads-poll';
+const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+
+let workChain = Promise.resolve();
+
+function withWorkLock(task) {
+  const run = workChain.then(task, task);
+  workChain = run.catch(() => {});
+  return run;
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function getConfig() {
+  return chrome.storage.local.get(DEFAULTS);
+}
+
+async function addLog(message) {
+  const { logs } = await chrome.storage.local.get({ logs: [] });
+  const next = [{ at: new Date().toISOString(), message: String(message) }, ...logs].slice(
+    0,
+    MAX_LOG_ENTRIES
+  );
+  await chrome.storage.local.set({ logs: next });
+}
+
+async function apiRequest(path, options = {}) {
+  const config = await getConfig();
+  if (!config.antleadsBaseUrl || !config.antleadsToken) {
+    throw new Error('Configure a URL do AntLeads e o token da extensão.');
+  }
+  const base = config.antleadsBaseUrl.replace(/\/+$/, '');
+  const response = await fetch(`${base}/api/v1${path}`, {
+    method: options.method || 'GET',
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${config.antleadsToken}`,
+    },
+    body: options.body ? JSON.stringify(options.body) : undefined,
+  });
+  const raw = await response.text();
+  let data = null;
+  if (raw) {
+    try {
+      data = JSON.parse(raw);
+    } catch {
+      data = raw;
+    }
+  }
+  if (!response.ok) {
+    const detail =
+      (data && typeof data === 'object' && data.detail) ||
+      (typeof data === 'string' ? data : '') ||
+      `HTTP ${response.status}`;
+    const error = new Error(String(detail));
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function heartbeat() {
+  const config = await getConfig();
+  if (!config.antleadsToken || !config.enabled) return;
+  const now = Date.now();
+  if (config.lastHeartbeatAt && now - new Date(config.lastHeartbeatAt).getTime() < 4 * 60 * 1000) {
+    return;
+  }
+  try {
+    await apiRequest('/linkedin/heartbeat', {
+      method: 'POST',
+      body: {
+        extension_version: chrome.runtime.getManifest().version,
+        browser: navigator.userAgent,
+      },
+    });
+    await chrome.storage.local.set({ lastHeartbeatAt: new Date().toISOString() });
+  } catch (error) {
+    await addLog(`Heartbeat falhou: ${error.message}`);
+  }
+}
+
+function samePath(a, b) {
+  try {
+    const left = new URL(a);
+    const right = new URL(b);
+    return left.origin === right.origin && left.pathname === right.pathname;
+  } catch {
+    return a === b;
+  }
+}
+
+async function ensureWorkTab() {
+  const { workTabId } = await chrome.storage.local.get({ workTabId: null });
+  if (workTabId) {
+    try {
+      const tab = await chrome.tabs.get(workTabId);
+      if (tab && tab.url && tab.url.includes('linkedin.com')) return tab.id;
+    } catch {
+      /* tab closed */
+    }
+  }
+  const tab = await chrome.tabs.create({
+    url: 'https://www.linkedin.com/messaging/',
+    active: false,
+  });
+  await chrome.storage.local.set({ workTabId: tab.id });
+  return tab.id;
+}
+
+async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    let tab;
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch {
+      throw new Error('A aba de trabalho do LinkedIn foi fechada.');
+    }
+    const current = tab.url || tab.pendingUrl || '';
+    if (
+      current.includes('/login') ||
+      current.includes('/authwall') ||
+      current.includes('/checkpoint')
+    ) {
+      throw new Error('Sessão do LinkedIn não autenticada ou bloqueada.');
+    }
+    if (tab.status === 'complete' && samePath(current, expectedUrl)) return tab;
+    await sleep(500);
+  }
+  throw new Error(`Tempo esgotado aguardando ${expectedUrl}`);
+}
+
+async function navigateAndWait(tabId, url) {
+  await chrome.tabs.update(tabId, { url, active: false });
+  await waitForTab(tabId, url);
+  await waitForContentScript(tabId);
+}
+
+async function sendToTab(tabId, message, timeoutMs = 5000) {
+  const call = chrome.tabs.sendMessage(tabId, message);
+  const timeout = new Promise((_, reject) =>
+    setTimeout(() => reject(new Error('Tempo esgotado falando com a página do LinkedIn.')), timeoutMs)
+  );
+  return Promise.race([call, timeout]);
+}
+
+async function waitForContentScript(tabId) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    try {
+      const response = await sendToTab(tabId, { type: 'PING' }, 2000);
+      if (response && response.ok) return;
+    } catch (error) {
+      lastError = error;
+    }
+    await sleep(700);
+  }
+  throw new Error(
+    `Não foi possível conectar ao content script do LinkedIn: ${lastError?.message || 'sem resposta'}`
+  );
+}
+
+function normalizeResult(response) {
+  if (!response) {
+    return { status: 'failed', detail: 'Sem resposta da página do LinkedIn.' };
+  }
+  if (response.ok && !response.status) {
+    return { ...response, status: 'done' };
+  }
+  return response;
+}
+
+async function executeAction(action) {
+  const payload = action.payload || {};
+  const target =
+    action.action_type === 'message' && payload.thread_url
+      ? payload.thread_url
+      : payload.profile_url;
+  if (!target) {
+    return { ok: false, status: 'failed', detail: 'URL de destino ausente na ação.' };
+  }
+  const tabId = await ensureWorkTab();
+  await navigateAndWait(tabId, target);
+  let currentAction = action;
+  let lastResponse = null;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    let response;
+    try {
+      response = await sendToTab(
+        tabId,
+        { type: 'EXECUTE_ACTION', action: currentAction },
+        45000
+      );
+    } catch (error) {
+      response = { ok: false, status: 'failed', detail: String(error?.message || error) };
+    }
+    response = normalizeResult(response);
+    lastResponse = response;
+    if (response.stage === 'navigate' && response.url) {
+      await navigateAndWait(tabId, response.url);
+      currentAction = {
+        ...currentAction,
+        payload: { ...currentAction.payload, thread_url: response.url },
+      };
+      continue;
+    }
+    if (response.stage === 'clicked') {
+      await sleep(2200);
+      try {
+        await waitForContentScript(tabId);
+      } catch {
+        /* navigation may still be in progress */
+      }
+      continue;
+    }
+    break;
+  }
+  if (lastResponse && lastResponse.stage && lastResponse.stage !== 'done') {
+    return {
+      ok: false,
+      status: 'failed',
+      detail: 'Não foi possível concluir a ação na página do LinkedIn.',
+      connection_degree: lastResponse.connection_degree || null,
+    };
+  }
+  return lastResponse || { ok: false, status: 'failed', detail: 'Sem resposta do LinkedIn.' };
+}
+
+async function reportResult(action, response) {
+  const result = normalizeResult(response);
+  const status = ['done', 'failed', 'blocked'].includes(result.status)
+    ? result.status
+    : result.ok
+      ? 'done'
+      : 'failed';
+  const body = {
+    status,
+    external_message_id: result.external_message_id || null,
+    sent_at: result.sent_at || new Date().toISOString(),
+    connection_degree: result.connection_degree || null,
+    detail: result.detail || null,
+    thread_url: result.thread_url || null,
+    thread_key: result.thread_key || null,
+  };
+  await apiRequest(`/linkedin/actions/${action.id}/complete`, { method: 'POST', body });
+  await addLog(
+    `${action.action_type} ${status}${result.detail ? `: ${result.detail}` : ''}`
+  );
+}
+
+async function pollActions() {
+  const config = await getConfig();
+  if (!config.antleadsToken || !config.enabled) return { processed: 0 };
+  const data = await apiRequest('/linkedin/actions?status=queued&limit=5');
+  const actions = data?.actions || [];
+  if (!actions.length) return { processed: 0 };
+  let processed = 0;
+  // The backend enforces one executing action at a time and the minimum interval.
+  const action = actions[0];
+  try {
+    await apiRequest(`/linkedin/actions/${action.id}/claim`, { method: 'POST' });
+  } catch (error) {
+    await addLog(`Fila: ${error.message}`);
+    return { processed: 0 };
+  }
+  try {
+    const response = await executeAction(action);
+    await reportResult(action, response);
+    processed = 1;
+  } catch (error) {
+    await addLog(`Erro ao executar ${action.action_type}: ${error.message}`);
+    try {
+      await reportResult(action, {
+        ok: false,
+        status: 'failed',
+        detail: String(error?.message || error),
+      });
+    } catch (reportError) {
+      await addLog(`Falha ao reportar resultado: ${reportError.message}`);
+    }
+  }
+  return { processed };
+}
+
+async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
+  const config = await getConfig();
+  if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
+  const tabId = await ensureWorkTab();
+  await navigateAndWait(tabId, 'https://www.linkedin.com/messaging/');
+  const extraction = await sendToTab(tabId, {
+    type: 'EXTRACT_THREAD_LINKS',
+    max: maxConversations,
+  });
+  const links = extraction?.links || [];
+  await addLog(`Sincronizando ${links.length} conversa(s) do LinkedIn...`);
+  let totalConversations = 0;
+  let totalMessages = 0;
+  for (const link of links) {
+    try {
+      await navigateAndWait(tabId, link);
+      const payload = await sendToTab(tabId, { type: 'SYNC_CURRENT_THREAD' }, 15000);
+      if (payload && (payload.messages?.length || payload.participant_name)) {
+        const result = await apiRequest('/linkedin/sync/conversations', {
+          method: 'POST',
+          body: { conversations: [payload] },
+        });
+        totalConversations +=
+          (result.conversations_created || 0) + (result.conversations_updated || 0);
+        totalMessages += result.messages_created || 0;
+      }
+    } catch (error) {
+      await addLog(`Conversa ignorada: ${error.message}`);
+    }
+    await sleep(1800 + Math.random() * 1600);
+  }
+  await chrome.storage.local.set({ lastSyncAt: new Date().toISOString() });
+  await addLog(
+    `Sincronização concluída: ${totalConversations} conversa(s), ${totalMessages} mensagem(ns) nova(s).`
+  );
+  return { conversations: totalConversations, messages: totalMessages };
+}
+
+async function captureSearchResults() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.id || !tab.url || !tab.url.includes('linkedin.com/search')) {
+    throw new Error('Abra a busca de pessoas do LinkedIn na aba ativa antes de capturar.');
+  }
+  let extraction;
+  try {
+    extraction = await sendToTab(tab.id, { type: 'EXTRACT_SEARCH_RESULTS', max: 50 }, 15000);
+  } catch (error) {
+    throw new Error(`Não foi possível ler a página de busca: ${error.message}`);
+  }
+  const profiles = extraction?.profiles || [];
+  if (!profiles.length) {
+    throw new Error('Nenhum perfil encontrado nesta página de busca.');
+  }
+  const result = await apiRequest('/linkedin/discoveries', {
+    method: 'POST',
+    body: { profiles, source_query: extraction.source_query || tab.url },
+  });
+  await addLog(
+    `Busca capturada: ${result.created} novo(s), ${result.updated} atualizado(s), ${result.duplicates} já existente(s).`
+  );
+  return result;
+}
+
+chrome.alarms.onAlarm.addListener(async (alarm) => {
+  if (alarm.name !== POLL_ALARM) return;
+  await heartbeat();
+  await withWorkLock(async () => {
+    try {
+      await pollActions();
+    } catch (error) {
+      await addLog(`Poll falhou: ${error.message}`);
+    }
+  });
+  const config = await getConfig();
+  if (config.enabled && config.autoSync && config.antleadsToken) {
+    const last = config.lastSyncAt ? new Date(config.lastSyncAt).getTime() : 0;
+    if (Date.now() - last > AUTO_SYNC_INTERVAL_MS) {
+      await withWorkLock(async () => {
+        try {
+          await syncConversations(10);
+        } catch (error) {
+          await addLog(`Auto-sync falhou: ${error.message}`);
+        }
+      });
+    }
+  }
+});
+
+chrome.tabs.onRemoved.addListener(async (tabId) => {
+  const { workTabId } = await chrome.storage.local.get({ workTabId: null });
+  if (tabId === workTabId) {
+    await chrome.storage.local.set({ workTabId: null });
+  }
+});
+
+chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (!message || !message.type) return;
+  const respond = (fn) => {
+    Promise.resolve()
+      .then(fn)
+      .then((value) => sendResponse({ ok: true, ...value }))
+      .catch((error) => sendResponse({ ok: false, error: String(error?.message || error) }));
+    return true;
+  };
+
+  if (message.type === 'GET_STATE') {
+    return respond(async () => {
+      const config = await getConfig();
+      return {
+        config: {
+          antleadsBaseUrl: config.antleadsBaseUrl,
+          enabled: config.enabled,
+          autoSync: config.autoSync,
+          hasToken: Boolean(config.antleadsToken),
+          lastSyncAt: config.lastSyncAt,
+          lastHeartbeatAt: config.lastHeartbeatAt,
+          logs: config.logs || [],
+          version: chrome.runtime.getManifest().version,
+        },
+      };
+    });
+  }
+  if (message.type === 'GET_REMOTE_STATUS') {
+    return respond(async () => {
+      await heartbeat();
+      const status = await apiRequest('/linkedin/status');
+      const config = await getConfig();
+      return {
+        status,
+        lastHeartbeatAt: config.lastHeartbeatAt,
+        lastSyncAt: config.lastSyncAt,
+        logs: config.logs || [],
+      };
+    });
+  }
+  if (message.type === 'SAVE_CONFIG') {
+    return respond(async () => {
+      const updates = {};
+      if (typeof message.antleadsBaseUrl === 'string') {
+        updates.antleadsBaseUrl = message.antleadsBaseUrl.trim().replace(/\/+$/, '');
+      }
+      if (typeof message.antleadsToken === 'string') {
+        updates.antleadsToken = message.antleadsToken.trim();
+      }
+      if (typeof message.enabled === 'boolean') updates.enabled = message.enabled;
+      if (typeof message.autoSync === 'boolean') updates.autoSync = message.autoSync;
+      await chrome.storage.local.set(updates);
+      return { saved: true };
+    });
+  }
+  if (message.type === 'SYNC_NOW') {
+    return respond(async () => {
+      const result = await withWorkLock(() =>
+        syncConversations(message.maxConversations || SYNC_MAX_CONVERSATIONS)
+      );
+      return { result };
+    });
+  }
+  if (message.type === 'CAPTURE_SEARCH') {
+    return respond(async () => {
+      const result = await captureSearchResults();
+      return { result };
+    });
+  }
+  if (message.type === 'POLL_NOW') {
+    return respond(async () => {
+      await heartbeat();
+      const result = await withWorkLock(() => pollActions());
+      return { result };
+    });
+  }
+  if (message.type === 'CONTENT_SYNC') {
+    return respond(async () => {
+      const config = await getConfig();
+      if (!config.antleadsToken || !config.enabled || !message.payload) return { skipped: true };
+      await withWorkLock(() =>
+        apiRequest('/linkedin/sync/conversations', {
+          method: 'POST',
+          body: { conversations: [message.payload] },
+        })
+      );
+      return { synced: true };
+    });
+  }
+});
+
+async function ensureDefaults() {
+  const current = await chrome.storage.local.get(null);
+  const missing = {};
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    if (!(key in current)) missing[key] = value;
+  }
+  if (Object.keys(missing).length) await chrome.storage.local.set(missing);
+  const alarm = await chrome.alarms.get(POLL_ALARM);
+  if (!alarm) {
+    chrome.alarms.create(POLL_ALARM, { periodInMinutes: 1 });
+  }
+}
+
+chrome.runtime.onInstalled.addListener(() => {
+  ensureDefaults().catch(() => {});
+});
+chrome.runtime.onStartup.addListener(() => {
+  ensureDefaults().catch(() => {});
+});
+ensureDefaults().catch(() => {});

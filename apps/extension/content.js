@@ -1,0 +1,694 @@
+/* AntLeads LinkedIn Bridge content script.
+ * Runs inside the user's logged-in LinkedIn tab. It never stores credentials and never
+ * calls LinkedIn APIs directly; it only reads the visible DOM and clicks the same controls
+ * a human would use. Every outbound action still requires backend approval/claim.
+ */
+
+(() => {
+  const MESSAGE_ITEM_SELECTORS = [
+    '.msg-s-message-list__event',
+    '.msg-s-event-listitem',
+  ];
+  const MESSAGE_BODY_SELECTORS = [
+    '.msg-s-event-listitem__body',
+    '.msg-s-event-listitem__body--truncated',
+    '[data-test-id="message-body"]',
+  ];
+  const SENDER_SELECTORS = [
+    '.msg-s-message-group__name',
+    '[data-test-id="message-sender"]',
+  ];
+  const TIME_SELECTORS = ['time', '.msg-s-message-group__timestamp'];
+  const DEGREE_SELECTORS = [
+    '.dist-value',
+    '[class*="dist-value"]',
+    '.profile-topcard-person-entity__distance',
+    '.entity-result__simple-insight',
+  ];
+  const PROFILE_LINK_SELECTORS = ['a[href*="/in/"]'];
+  const MESSAGE_BUTTON_PATTERNS = [/\bmessage\b/i, /\bmensagem\b/i, /enviar mensagem/i];
+  const CONNECT_BUTTON_PATTERNS = [/\bconnect\b/i, /\bconectar\b/i, /\bconvidar\b/i];
+  const SEND_BUTTON_PATTERNS = [/\bsend\b/i, /\benviar\b/i];
+  const ADD_NOTE_PATTERNS = [/add a note/i, /adicionar nota/i, /incluir nota/i];
+  const SEND_WITHOUT_NOTE_PATTERNS = [/send without a note/i, /enviar sem nota/i];
+  const PENDING_PATTERNS = [/\bpending\b/i, /\bpendente\b/i];
+
+  let lastHref = '';
+  let parseScheduled = false;
+
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function queryFirst(root, selectors) {
+    for (const selector of selectors) {
+      const element = root.querySelector(selector);
+      if (element) return element;
+    }
+    return null;
+  }
+
+  function queryAllUnique(root, selectors) {
+    const seen = new Set();
+    const results = [];
+    for (const selector of selectors) {
+      for (const element of root.querySelectorAll(selector)) {
+        if (!seen.has(element)) {
+          seen.add(element);
+          results.push(element);
+        }
+      }
+    }
+    return results;
+  }
+
+  function textOf(element) {
+    return (element?.innerText || element?.textContent || '').replace(/\s+/g, ' ').trim();
+  }
+
+  function isVisible(element) {
+    if (!element) return false;
+    const style = window.getComputedStyle(element);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function normalizeDegree(value) {
+    if (!value) return null;
+    const raw = String(value).toLowerCase().replace(/\s+/g, ' ');
+    if (raw === '1st' || raw === '2nd' || raw === '3rd' || raw === '3rd+') return raw;
+    if (/(?<!\d)1\s*(st|º|°|er)(?![a-z0-9])/.test(raw) || /(?<!\d)1\s*[º°]?\s*(grau|degree)/.test(raw)) {
+      return '1st';
+    }
+    if (/(?<!\d)2\s*(nd|º|°|e)(?![a-z0-9])/.test(raw) || /(?<!\d)2\s*[º°]?\s*(grau|degree)/.test(raw)) {
+      return '2nd';
+    }
+    if (/(?<!\d)3\s*(rd|º|°|e)\+?(?![a-z0-9])/.test(raw) || /(?<!\d)3\s*[º°]?\s*(grau|degree)/.test(raw)) {
+      return '3rd+';
+    }
+    return null;
+  }
+
+  function readDegree(root = document) {
+    for (const node of queryAllUnique(root, DEGREE_SELECTORS)) {
+      const degree = normalizeDegree(textOf(node));
+      if (degree) return degree;
+    }
+    const scope =
+      root === document
+        ? document.querySelector('.pv-text-details__left-panel, .ph5.pb5')
+        : root;
+    if (scope) {
+      const degree = normalizeDegree((scope.innerText || '').slice(0, 1500));
+      if (degree) return degree;
+    }
+    return null;
+  }
+
+  function canonicalProfileUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.origin);
+      const parts = url.pathname.split('/').filter(Boolean);
+      const index = parts.indexOf('in');
+      if (index === -1 || !parts[index + 1]) return null;
+      return `https://www.linkedin.com/in/${parts[index + 1]}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function getSelfName() {
+    const me = document.querySelector(
+      'button.global-nav__me, .global-nav__me, [aria-label^="Eu:"], [aria-label^="Me:"]'
+    );
+    if (!me) return '';
+    const label = me.getAttribute('aria-label') || me.innerText || '';
+    return label.replace(/^(Eu|Me|Você|Voce)\s*[:·]?\s*/i, '').trim();
+  }
+
+  function parseTime(element) {
+    if (!element) return null;
+    const raw = element.getAttribute('datetime') || element.getAttribute('title') || element.innerText;
+    if (!raw) return null;
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+    return null;
+  }
+
+  function findHeaderProfileLink() {
+    const links = Array.from(document.querySelectorAll('a[href*="/in/"]'));
+    const scoped = links.find((link) => {
+      if (link.closest('.msg-s-message-list') || link.closest('.msg-s-message-list__event')) {
+        return false;
+      }
+      return Boolean(
+        link.closest(
+          '.msg-thread, .msg-conversations-container__conversation, .msg-overlay-conversation-bubble, .msg-entity-lockup, header'
+        )
+      );
+    });
+    if (scoped) return scoped;
+    return links.find((link) => !link.closest('.msg-s-message-list')) || links[0] || null;
+  }
+
+  function findHeaderRoot() {
+    return (
+      document.querySelector('.msg-thread') ||
+      document.querySelector('.msg-conversations-container__conversation') ||
+      document.querySelector('.msg-overlay-conversation-bubble') ||
+      null
+    );
+  }
+
+  function getThreadId() {
+    const match = window.location.pathname.match(/\/messaging\/thread\/([^/]+)/);
+    return match ? match[1] : null;
+  }
+
+  function messageText(item) {
+    const body =
+      queryFirst(item, MESSAGE_BODY_SELECTORS) ||
+      item.querySelector('[data-test-id*="message"], [class*="message-body"]');
+    return body ? textOf(body) : '';
+  }
+
+  function messageItems() {
+    for (const selector of MESSAGE_ITEM_SELECTORS) {
+      const items = Array.from(document.querySelectorAll(selector)).filter(
+        (item) => isVisible(item) && messageText(item)
+      );
+      if (items.length) return items;
+    }
+    return [];
+  }
+
+  function messageExternalId(item) {
+    const target =
+      item.closest('.msg-s-message-list__event') ||
+      item;
+    return (
+      target.getAttribute('data-event-urn') ||
+      target.getAttribute('data-id') ||
+      item.getAttribute('data-event-urn') ||
+      item.getAttribute('data-id') ||
+      target.querySelector('[data-event-urn]')?.getAttribute('data-event-urn') ||
+      null
+    );
+  }
+
+  function inferDirection(item, sender, participantName, selfName, listRect) {
+    const classes = `${item.className || ''} ${item.parentElement?.className || ''}`.toLowerCase();
+    if (classes.includes('outbound') || classes.includes('self')) return 'outbound';
+    if (classes.includes('inbound')) return 'inbound';
+    if (selfName && sender && sender.toLowerCase() === selfName.toLowerCase()) return 'outbound';
+    if (participantName && sender && sender.toLowerCase() === participantName.toLowerCase()) {
+      return 'inbound';
+    }
+    const body = queryFirst(item, MESSAGE_BODY_SELECTORS) || item;
+    const rect = body.getBoundingClientRect();
+    if (listRect && rect.width > 0) {
+      return rect.left + rect.width / 2 > listRect.left + listRect.width / 2
+        ? 'outbound'
+        : 'inbound';
+    }
+    return 'inbound';
+  }
+
+  function parseThread() {
+    const headerRoot = findHeaderRoot();
+    const header = headerRoot || document;
+    const link = findHeaderProfileLink();
+    const participantName =
+      textOf(link) ||
+      textOf(queryFirst(header, ['.msg-entity-lockup__entity-title', 'h2', 'h3'])) ||
+      '';
+    let participantUrl = link ? canonicalProfileUrl(link.href) : null;
+    if (!participantUrl) {
+      const anyProfile = document.querySelector('a[href*="/in/"]');
+      participantUrl = anyProfile ? canonicalProfileUrl(anyProfile.href) : null;
+    }
+    const degree = headerRoot ? readDegree(headerRoot) : null;
+    const selfName = getSelfName();
+    const list = document.querySelector('.msg-s-message-list') || header;
+    const listRect = list?.getBoundingClientRect() || null;
+    const items = messageItems();
+    const messages = [];
+    for (const item of items) {
+      const text = messageText(item);
+      if (!text) continue;
+      const group = item.closest('.msg-s-message-group');
+      const sender = textOf(queryFirst(group || item, SENDER_SELECTORS));
+      const timeElement = queryFirst(group || item, TIME_SELECTORS);
+      const sentAt = parseTime(timeElement);
+      messages.push({
+        external_id: messageExternalId(item),
+        direction: inferDirection(item, sender, participantName, selfName, listRect),
+        sender_name: sender || null,
+        sender_linkedin_url: null,
+        text,
+        sent_at: sentAt,
+      });
+    }
+    const latest = messages
+      .map((message) => message.sent_at)
+      .filter(Boolean)
+      .sort()
+      .pop();
+    const threadId = getThreadId();
+    return {
+      thread_key: threadId ? `thread:${threadId}` : null,
+      thread_url: threadId ? `https://www.linkedin.com/messaging/thread/${threadId}/` : window.location.href,
+      participant_name: participantName,
+      participant_linkedin_url: participantUrl,
+      connection_degree: degree,
+      unread_count: null,
+      last_message_at: latest || null,
+      messages,
+    };
+  }
+
+  function findButton(patterns, root = document) {
+    const elements = Array.from(
+      root.querySelectorAll(
+        'button, a[role="button"], a.button, a.artdeco-button, div[role="button"]'
+      )
+    );
+    for (const element of elements) {
+      if (!isVisible(element) || element.disabled) continue;
+      const labels = [
+        element.getAttribute('aria-label') || '',
+        element.getAttribute('title') || '',
+        textOf(element),
+      ];
+      for (const label of labels) {
+        if (!label) continue;
+        for (const pattern of patterns) {
+          if (pattern.test(label)) return element;
+        }
+      }
+    }
+    return null;
+  }
+
+  function findHeaderActionButton(patterns) {
+    const header = findHeaderRoot();
+    return findButton(patterns, header) || null;
+  }
+
+  async function waitFor(fn, timeoutMs = 12000, intervalMs = 250) {
+    const started = Date.now();
+    while (Date.now() - started < timeoutMs) {
+      const value = fn();
+      if (value) return value;
+      await sleep(intervalMs);
+    }
+    return null;
+  }
+
+  function findComposer() {
+    const candidates = Array.from(
+      document.querySelectorAll(
+        'div.msg-form__contenteditable[contenteditable="true"], [contenteditable="true"][role="textbox"], .msg-form__contenteditable'
+      )
+    ).filter((element) => isVisible(element));
+    return candidates[0] || null;
+  }
+
+  function findSendButton(composer) {
+    const form = composer.closest('form');
+    const root = form || document;
+    return findButton(SEND_BUTTON_PATTERNS, root);
+  }
+
+  function setComposerText(composer, text) {
+    composer.focus();
+    try {
+      document.execCommand('selectAll', false, null);
+      document.execCommand('delete', false, null);
+      document.execCommand('insertText', false, text);
+    } catch {
+      composer.textContent = text;
+    }
+    composer.dispatchEvent(
+      new InputEvent('input', { bubbles: true, inputType: 'insertText', data: text })
+    );
+    composer.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function sendComposerMessage(text) {
+    const composer = await waitFor(() => findComposer(), 8000);
+    if (!composer) return { ok: false, status: 'failed', detail: 'Campo de mensagem não encontrado.' };
+    setComposerText(composer, text);
+    await sleep(400);
+    const sendButton = await waitFor(
+      () => {
+        const button = findSendButton(composer);
+        return button && !button.disabled ? button : null;
+      },
+      5000
+    );
+    if (!sendButton) {
+      return { ok: false, status: 'failed', detail: 'Botão de enviar não encontrado ou desabilitado.' };
+    }
+    sendButton.click();
+    await waitFor(() => !textOf(findComposer()), 6000, 300);
+    await sleep(800);
+    const headerRoot = findHeaderRoot();
+    return {
+      ok: true,
+      status: 'done',
+      sent_at: new Date().toISOString(),
+      external_message_id: null,
+      connection_degree: headerRoot ? readDegree(headerRoot) : null,
+    };
+  }
+
+  function findInviteModal() {
+    return (
+      document.querySelector('[role="dialog"] .artdeco-modal__content') ||
+      document.querySelector('.artdeco-modal__content') ||
+      document.querySelector('[role="dialog"]') ||
+      document.querySelector('.send-invite__content')
+    );
+  }
+
+  async function executeInvite(action) {
+    const degree = readDegree(document);
+    if (degree === '1st') {
+      return { ok: false, status: 'blocked', detail: 'Perfil já é conexão de 1º grau.', connection_degree: degree };
+    }
+    const note = (action.payload?.note || '').trim();
+    let connect = findButton(CONNECT_BUTTON_PATTERNS);
+    if (!connect) {
+      const pendingText = document.body.innerText || '';
+      if (PENDING_PATTERNS.some((pattern) => pattern.test(pendingText))) {
+        return { ok: false, status: 'failed', detail: 'Convite já está pendente.', connection_degree: degree };
+      }
+      const more = findButton([/more actions/i, /mais ações/i, /^more$/i]);
+      if (more) {
+        more.click();
+        await sleep(500);
+        connect = findButton(CONNECT_BUTTON_PATTERNS);
+      }
+    }
+    if (!connect) {
+      return { ok: false, status: 'failed', detail: 'Botão de conectar não encontrado.', connection_degree: degree };
+    }
+    connect.click();
+    await sleep(900);
+    const modal = findInviteModal();
+    if (!modal) {
+      await sleep(900);
+      const profileScope =
+        document.querySelector('.pv-text-details__left-panel, .ph5.pb5') ||
+        document.querySelector('main') ||
+        document.body;
+      const bodyText = (profileScope.innerText || '').slice(0, 2000);
+      if (PENDING_PATTERNS.some((pattern) => pattern.test(bodyText))) {
+        return {
+          ok: true,
+          status: 'done',
+          sent_at: new Date().toISOString(),
+          connection_degree: readDegree(document),
+        };
+      }
+      if (note) {
+        return {
+          ok: false,
+          status: 'failed',
+          detail: 'Janela de convite com nota não encontrada.',
+        };
+      }
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'Não foi possível confirmar o envio do convite.',
+      };
+    }
+    if (note) {
+      const addNote = findButton(ADD_NOTE_PATTERNS, modal);
+      if (addNote) {
+        addNote.click();
+        await sleep(400);
+      }
+      const textarea = await waitFor(
+        () =>
+          modal.querySelector('textarea') ||
+          modal.querySelector('[contenteditable="true"]'),
+        4000
+      );
+      if (!textarea) {
+        return { ok: false, status: 'failed', detail: 'Campo de nota do convite não encontrado.' };
+      }
+      textarea.focus();
+      const setter =
+        textarea.tagName === 'TEXTAREA'
+          ? Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value')?.set
+          : null;
+      if (setter && textarea.tagName === 'TEXTAREA') {
+        setter.call(textarea, note);
+      } else {
+        textarea.textContent = note;
+      }
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      textarea.dispatchEvent(new Event('change', { bubbles: true }));
+      await sleep(300);
+      const send = findButton(SEND_BUTTON_PATTERNS, modal);
+      if (!send) {
+        return { ok: false, status: 'failed', detail: 'Botão de enviar convite não encontrado.' };
+      }
+      send.click();
+    } else {
+      const sendWithoutNote =
+        findButton(SEND_WITHOUT_NOTE_PATTERNS, modal) ||
+        findButton(SEND_BUTTON_PATTERNS, modal);
+      if (!sendWithoutNote) {
+        return { ok: false, status: 'failed', detail: 'Botão de enviar convite não encontrado.' };
+      }
+      sendWithoutNote.click();
+    }
+    await sleep(1200);
+    return {
+      ok: true,
+      status: 'done',
+      sent_at: new Date().toISOString(),
+      connection_degree: readDegree(document),
+    };
+  }
+
+  async function executeMessage(action) {
+    const text = (action.payload?.message || '').trim();
+    if (!text) return { ok: false, status: 'failed', detail: 'Mensagem vazia.' };
+    const threadId = getThreadId();
+    const isMessagingPage = window.location.pathname.startsWith('/messaging');
+    const onThreadPage = Boolean(threadId);
+    if (onThreadPage || isMessagingPage) {
+      if (!onThreadPage && action.payload?.thread_url) {
+        return { ok: true, stage: 'navigate', url: action.payload.thread_url };
+      }
+      const headerRoot = findHeaderRoot();
+      const threadDegree = headerRoot ? readDegree(headerRoot) : null;
+      if (threadDegree && threadDegree !== '1st') {
+        return {
+          ok: false,
+          status: 'blocked',
+          detail: 'Envio bloqueado: a conversa não é com uma conexão de 1º grau.',
+          connection_degree: threadDegree,
+        };
+      }
+      const composer = findComposer();
+      if (composer) {
+        const result = await sendComposerMessage(text);
+        if (result.ok) {
+          result.stage = 'done';
+          result.thread_url = threadId
+            ? `https://www.linkedin.com/messaging/thread/${threadId}/`
+            : null;
+          result.thread_key = threadId ? `thread:${threadId}` : null;
+        }
+        return result;
+      }
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'Campo de mensagem não encontrado. Abra a conversa no LinkedIn e tente novamente.',
+      };
+    }
+    // Profile page: verify the connection degree before opening the composer.
+    const degree = readDegree(document);
+    if (degree !== '1st') {
+      return {
+        ok: false,
+        status: 'blocked',
+        detail: 'Envio bloqueado: o perfil não está confirmado como conexão de 1º grau.',
+        connection_degree: degree,
+      };
+    }
+    const messageControl = findButton(MESSAGE_BUTTON_PATTERNS);
+    if (!messageControl) {
+      return { ok: false, status: 'failed', detail: 'Botão de mensagem não encontrado no perfil.', connection_degree: degree };
+    }
+    const href = messageControl.getAttribute('href');
+    if (href) {
+      return { ok: true, stage: 'navigate', url: new URL(href, window.location.origin).href };
+    }
+    messageControl.click();
+    const composer = await waitFor(() => findComposer(), 5000);
+    if (composer) {
+      const result = await sendComposerMessage(text);
+      if (result.ok) result.stage = 'done';
+      return result;
+    }
+    return { ok: true, stage: 'clicked', connection_degree: degree };
+  }
+
+  async function executeVerify() {
+    const degree = readDegree(document);
+    if (!degree) {
+      return { ok: false, status: 'failed', detail: 'Grau de conexão não identificado no perfil.' };
+    }
+    return { ok: true, status: 'done', connection_degree: degree, sent_at: new Date().toISOString() };
+  }
+
+  async function executeAction(action) {
+    if (window.location.pathname.startsWith('/login') || window.location.pathname.startsWith('/authwall')) {
+      return { ok: false, status: 'failed', detail: 'Sessão do LinkedIn não autenticada.' };
+    }
+    if (action.action_type === 'verify') return executeVerify(action);
+    if (action.action_type === 'invite') return executeInvite(action);
+    if (action.action_type === 'message') return executeMessage(action);
+    return { ok: false, status: 'failed', detail: `Tipo de ação desconhecido: ${action.action_type}` };
+  }
+
+  function extractThreadLinks(max = 25) {
+    const seen = new Set();
+    const links = [];
+    for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
+      try {
+        const url = new URL(anchor.href, window.location.origin);
+        const clean = `${url.origin}${url.pathname}`;
+        if (seen.has(clean)) continue;
+        seen.add(clean);
+        links.push(clean);
+      } catch {
+        /* ignore malformed anchors */
+      }
+      if (links.length >= max) break;
+    }
+    return links;
+  }
+
+  function extractSearchResults(max = 50) {
+    const cards = Array.from(
+      document.querySelectorAll(
+        'li.reusable-search__result-container, li.search-result, .entity-result'
+      )
+    );
+    const seen = new Set();
+    const profiles = [];
+    for (const card of cards) {
+      const link = card.querySelector('a[href*="/in/"]');
+      if (!link) continue;
+      const url = canonicalProfileUrl(link.href);
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      const name = textOf(
+        card.querySelector(
+          '.entity-result__title-text a span[aria-hidden="true"], .entity-result__title-text, a span[aria-hidden="true"]'
+        ) || link
+      )
+        .split('\n')[0]
+        .trim();
+      if (!name || /linkedin member|membro do linkedin/i.test(name)) continue;
+      const headline = textOf(card.querySelector('.entity-result__primary-subtitle')) || null;
+      const location = textOf(card.querySelector('.entity-result__secondary-subtitle')) || null;
+      const degreeElement = card.querySelector(
+        '.dist-value, .entity-result__simple-insight, [class*="dist-value"]'
+      );
+      let degree = normalizeDegree(textOf(degreeElement));
+      if (!degree) degree = normalizeDegree((card.innerText || '').slice(0, 800));
+      const mutualText = textOf(card.querySelector('.entity-result__simple-insight'));
+      const mutual = /conex|connection|mútu/i.test(mutualText) ? mutualText : null;
+      let company = null;
+      if (headline) {
+        const match = headline.match(/\b(?:na|no|at|em)\s+(.+)$/i);
+        if (match && match[1].length <= 120) company = match[1].trim();
+      }
+      profiles.push({
+        name,
+        linkedin_url: url,
+        headline,
+        company,
+        location,
+        connection_degree: degree,
+        mutual_connections: mutual,
+        source_query: window.location.href,
+      });
+      if (profiles.length >= max) break;
+    }
+    return { profiles, source_query: window.location.href };
+  }
+
+  async function syncCurrentThread() {
+    if (!window.location.pathname.startsWith('/messaging')) return;
+    const payload = parseThread();
+    if (!payload.messages.length && !payload.participant_name) return;
+    chrome.runtime.sendMessage({ type: 'CONTENT_SYNC', payload }).catch(() => {});
+  }
+
+  function scheduleThreadSync() {
+    if (parseScheduled || document.visibilityState !== 'visible') return;
+    parseScheduled = true;
+    setTimeout(() => {
+      parseScheduled = false;
+      syncCurrentThread();
+    }, 2500);
+  }
+
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || !message.type) return;
+    const respond = (value) => {
+      try {
+        sendResponse(value);
+      } catch {
+        /* the page may have navigated away */
+      }
+    };
+    if (message.type === 'PING') {
+      respond({ ok: true, page: window.location.pathname });
+      return;
+    }
+    if (message.type === 'SYNC_CURRENT_THREAD') {
+      respond(parseThread());
+      return;
+    }
+    if (message.type === 'EXTRACT_THREAD_LINKS') {
+      respond({ links: extractThreadLinks(message.max || 25) });
+      return;
+    }
+    if (message.type === 'EXECUTE_ACTION') {
+      executeAction(message.action)
+        .then(respond)
+        .catch((error) => respond({ ok: false, status: 'failed', detail: String(error?.message || error) }));
+      return true;
+    }
+    if (message.type === 'EXTRACT_SEARCH_RESULTS') {
+      respond(extractSearchResults(message.max || 50));
+      return;
+    }
+  });
+
+  window.addEventListener('load', () => {
+    if (window.location.pathname.startsWith('/messaging')) scheduleThreadSync();
+  });
+  setInterval(() => {
+    if (window.location.href !== lastHref) {
+      lastHref = window.location.href;
+      if (window.location.pathname.startsWith('/messaging')) scheduleThreadSync();
+    }
+  }, 3000);
+  lastHref = window.location.href;
+  if (window.location.pathname.startsWith('/messaging')) scheduleThreadSync();
+})();
