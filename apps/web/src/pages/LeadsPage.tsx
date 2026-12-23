@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronLeft, ChevronRight, Eye, EyeOff } from 'lucide-react'
+import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
   authApi,
@@ -366,11 +366,6 @@ export default function LeadsPage() {
   const activeLead = openId ? leads.find((lead) => lead.id === openId) ?? null : null
   const visibleStages = LEAD_STAGES.filter((stage) => !hiddenStages.includes(stage.value))
   const hiddenStageDefs = LEAD_STAGES.filter((stage) => hiddenStages.includes(stage.value))
-  const boardGridStyle = {
-    gridTemplateColumns: visibleStages
-      .map((stage) => (collapsedStages.includes(stage.value) ? '48px' : 'minmax(240px, 1fr)'))
-      .join(' '),
-  }
   const toggleCollapse = (stage: string) => {
     setCollapsedStages((current) =>
       current.includes(stage) ? current.filter((value) => value !== stage) : [...current, stage]
@@ -523,7 +518,6 @@ export default function LeadsPage() {
                 collapsedStages={collapsedStages}
                 onToggleCollapse={toggleCollapse}
                 onHideStage={hideStage}
-                gridStyle={boardGridStyle}
               />
             ) : (
               <div className="lf-tbl">
@@ -617,7 +611,7 @@ export default function LeadsPage() {
                 <p>{t('No leads match these filters')}</p>
               </div>
             ) : (
-              <div className="lf-board" style={boardGridStyle}>
+              <div className="lf-board">
                 {visibleStages.map((stage) => {
                   const items = filteredLeads.filter((lead) => lead.stage === stage.value)
                   const sum = items.reduce((total, lead) => total + (lead.estimated_value ?? 0), 0)
@@ -889,59 +883,18 @@ function KanbanColumnHeader({
   onHide: () => void
 }) {
   const { t } = useTranslation()
-  const dot = (
-    <span className="lf-dot" style={{ background: `var(${stage.colorVar})` }} />
-  )
-
-  if (collapsed) {
-    return (
-      <div className="lf-col-collapsed">
-        <div className="lf-col-actions">
-          <button
-            type="button"
-            className="lf-col-icon"
-            onClick={onToggleCollapse}
-            aria-label={`${t('Expand column')}: ${title}`}
-            title={t('Expand column')}
-          >
-            <ChevronRight size={14} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="lf-col-icon"
-            onClick={onHide}
-            aria-label={`${t('Hide column')}: ${title}`}
-            title={t('Hide column')}
-          >
-            <EyeOff size={14} aria-hidden="true" />
-          </button>
-        </div>
-        <button
-          type="button"
-          className="lf-col-collapsed-title"
-          onClick={onToggleCollapse}
-          aria-label={`${t('Expand column')}: ${title}`}
-          title={`${t('Expand column')}: ${title}`}
-        >
-          {dot}
-          <span className="lf-col-vert">{title}</span>
-          <span className="lf-n">{count}</span>
-        </button>
-      </div>
-    )
-  }
-
+  const toggleLabel = collapsed ? t('Expand column') : t('Collapse column')
   return (
     <div className="lf-col-h">
       <button
         type="button"
         className="lf-col-toggle"
         onClick={onToggleCollapse}
-        aria-expanded="true"
-        aria-label={`${t('Collapse column')}: ${title}`}
-        title={`${t('Collapse column')}: ${title}`}
+        aria-expanded={!collapsed}
+        aria-label={`${toggleLabel}: ${title}`}
+        title={`${toggleLabel}: ${title}`}
       >
-        {dot}
+        <span className="lf-dot" style={{ background: `var(${stage.colorVar})` }} />
         <span className="lf-col-title">{title}</span>
         <span className="lf-n">{count}</span>
       </button>
@@ -950,10 +903,15 @@ function KanbanColumnHeader({
           type="button"
           className="lf-col-icon"
           onClick={onToggleCollapse}
-          aria-label={`${t('Collapse column')}: ${title}`}
-          title={t('Collapse column')}
+          aria-expanded={!collapsed}
+          aria-label={`${toggleLabel}: ${title}`}
+          title={toggleLabel}
         >
-          <ChevronLeft size={14} aria-hidden="true" />
+          {collapsed ? (
+            <ChevronDown size={14} aria-hidden="true" />
+          ) : (
+            <ChevronUp size={14} aria-hidden="true" />
+          )}
         </button>
         <button
           type="button"
@@ -978,7 +936,6 @@ function CompanyKanban({
   collapsedStages,
   onToggleCollapse,
   onHideStage,
-  gridStyle,
 }: {
   companies: CompanyView[]
   persistedCompanies: Map<string, CompanySummary>
@@ -988,14 +945,13 @@ function CompanyKanban({
   collapsedStages: string[]
   onToggleCollapse: (stage: string) => void
   onHideStage: (stage: string) => void
-  gridStyle: React.CSSProperties
 }) {
   const { t } = useTranslation()
   const [draggingKey, setDraggingKey] = useState<string | null>(null)
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
 
   return (
-    <div className="lf-board" style={gridStyle}>
+    <div className="lf-board">
       {stages.map((stage) => {
         const items = companies.filter((company) => company.stage === stage.value)
         const sum = items.reduce((total, company) => total + company.estimatedValue, 0)
