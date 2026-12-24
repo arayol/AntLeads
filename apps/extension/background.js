@@ -134,6 +134,41 @@ function samePath(a, b) {
   }
 }
 
+function isExpectedTabUrl(currentUrl, expectedUrl) {
+  if (samePath(currentUrl, expectedUrl)) return true;
+  try {
+    const current = new URL(currentUrl);
+    const expected = new URL(expectedUrl);
+    if (current.origin !== expected.origin) return false;
+    const normalize = (pathname) => pathname.replace(/\/+$/, '') || '/';
+    const currentPath = normalize(current.pathname);
+    const expectedPath = normalize(expected.pathname);
+    // LinkedIn redirects member-id profile URLs (/in/ACoAA...) to the public
+    // vanity URL (/in/name-surname-123) when the session is authenticated.
+    if (/^\/in\/[^/]+$/i.test(expectedPath)) {
+      return /^\/in\/[^/]+$/i.test(currentPath);
+    }
+    if (/^\/in\/[^/]+\/overlay\/contact-info$/i.test(expectedPath)) {
+      return /^\/in\/[^/]+\/overlay\/contact-info$/i.test(currentPath);
+    }
+  } catch {
+    /* fall through to exact comparison */
+  }
+  return false;
+}
+
+function canonicalProfileUrl(value) {
+  try {
+    const url = new URL(value);
+    const parts = url.pathname.split('/').filter(Boolean);
+    const index = parts.indexOf('in');
+    if (index === -1 || !parts[index + 1]) return null;
+    return `https://www.linkedin.com/in/${parts[index + 1]}`;
+  } catch {
+    return null;
+  }
+}
+
 async function ensureWorkTab() {
   const { workTabId } = await chrome.storage.local.get({ workTabId: null });
   if (workTabId) {
@@ -172,7 +207,7 @@ async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
     ) {
       throw new Error('Sessão do LinkedIn não autenticada ou bloqueada.');
     }
-    if (tab.status === 'complete' && samePath(current, expectedUrl)) return tab;
+    if (tab.status === 'complete' && isExpectedTabUrl(current, expectedUrl)) return tab;
     await sleep(500);
   }
   throw new Error(`Tempo esgotado aguardando ${expectedUrl}`);
@@ -429,9 +464,11 @@ async function captureContactInfoFromTab(tabId, profileUrl) {
   try {
     captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
   } catch (error) {
-    const overlayUrl = `${cleanProfileUrl}/overlay/contact-info/`;
     const tab = await chrome.tabs.get(tabId).catch(() => null);
-    if (!tab || !samePath(tab.url || '', overlayUrl)) {
+    const resolvedProfileUrl =
+      canonicalProfileUrl(tab?.url || tab?.pendingUrl || '') || cleanProfileUrl;
+    const overlayUrl = `${resolvedProfileUrl}/overlay/contact-info/`;
+    if (!tab || !isExpectedTabUrl(tab.url || '', overlayUrl)) {
       await navigateAndWait(tabId, overlayUrl);
     }
     await waitForContentScript(tabId);
