@@ -22,11 +22,13 @@ from apps.api.services.linkedin import (
     LinkedInGuardError,
     LinkedInRateLimitError,
 )
+from apps.api.services.company_service import create_company_record
 from apps.api.services.mcp_keys import generate_api_token, hash_api_token, mcp_rate_limiter
 from packages.core.models.lead import LeadSource, LeadStage
 from packages.core.models.linkedin import (
     LinkedInActionType,
     LinkedInMessageDirection,
+    canonical_linkedin_company_url,
     canonical_linkedin_profile_url,
     is_first_degree_connection,
     normalize_connection_degree,
@@ -35,6 +37,7 @@ from packages.core.schemas.linkedin import (
     LinkedInActionResult,
     LinkedInActionCreateRequest,
     LinkedInCandidateInviteRequest,
+    LinkedInCompanyProfileRequest,
     LinkedInConversationSync,
     LinkedInDiscoveryProfile,
     LinkedInDiscoveryRequest,
@@ -109,6 +112,10 @@ def test_degree_normalization_and_profile_canonicalization():
     assert (
         canonical_linkedin_profile_url("linkedin.com/in/Ana-Souza/?miniProfileUrn=abc#section")
         == "https://www.linkedin.com/in/Ana-Souza"
+    )
+    assert (
+        canonical_linkedin_company_url("linkedin.com/company/hotel-le-canton/about/?trk=x")
+        == "https://www.linkedin.com/company/hotel-le-canton"
     )
 
 
@@ -714,6 +721,75 @@ async def test_profile_contact_matches_by_name_and_fixes_corrupt_name_and_url(db
         lead.contact_info["linkedin"]
         == "https://www.linkedin.com/in/simone-oliveira76"
     )
+
+
+@pytest.mark.asyncio
+async def test_company_profile_capture_updates_sector_city_site_and_linkedin(db):
+    user = await _user(db)
+    company = await create_company_record(db, name="Hotel Le Canton", sector="Hotelaria")
+    preview = await service.capture_company_profile(
+        db,
+        user,
+        LinkedInCompanyProfileRequest(
+            company_id=company.id,
+            name="Hotel Le Canton",
+            linkedin="linkedin.com/company/hotel-le-canton/about/?trk=about",
+            sector="Hotelaria",
+            city="Rio de Janeiro",
+            site="https://lecanton.com.br",
+            apply=False,
+        ),
+    )
+    assert preview["matched"] is True
+    assert preview["applied"] is False
+    fields = {field["field"]: field for field in preview["fields"]}
+    assert fields["sector"]["changed"] is False
+    assert fields["city"]["changed"] is True
+    assert fields["city"]["captured"] == "Rio de Janeiro"
+    assert company.city is None
+
+    applied = await service.capture_company_profile(
+        db,
+        user,
+        LinkedInCompanyProfileRequest(
+            company_id=company.id,
+            name="Hotel Le Canton",
+            linkedin="linkedin.com/company/hotel-le-canton/about/?trk=about",
+            sector="Hotelaria",
+            city="Rio de Janeiro",
+            site="https://lecanton.com.br",
+            apply=True,
+        ),
+    )
+    assert applied["applied"] is True
+    assert set(applied["updated_fields"]) == {"city", "site", "linkedin"}
+    assert company.sector == "Hotelaria"
+    assert company.city == "Rio de Janeiro"
+    assert company.site == "https://lecanton.com.br"
+    assert company.linkedin == "https://www.linkedin.com/company/hotel-le-canton"
+    assert applied["linkedin"] == "https://www.linkedin.com/company/hotel-le-canton"
+
+
+@pytest.mark.asyncio
+async def test_company_profile_capture_matches_by_name_and_returns_not_found(db):
+    user = await _user(db)
+    company = await create_company_record(db, name="Hotel Le Canton")
+    matched = await service.capture_company_profile(
+        db,
+        user,
+        LinkedInCompanyProfileRequest(name="Hotel Le Canton", sector="Hotelaria", apply=True),
+    )
+    assert matched["matched"] is True
+    assert matched["company_id"] == str(company.id)
+    assert company.sector == "Hotelaria"
+
+    missing = await service.capture_company_profile(
+        db,
+        user,
+        LinkedInCompanyProfileRequest(company_id="00000000-0000-0000-0000-000000000000", apply=True),
+    )
+    assert missing["matched"] is False
+    assert missing["applied"] is False
 
 
 @pytest.mark.asyncio

@@ -1216,6 +1216,14 @@
   min-height: 60px;
 }
 
+.lf-company-head-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 .lf-company-form,
 .lf-contact-form {
   display: flex;

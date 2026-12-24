@@ -81,10 +81,15 @@ def test_company_schema_validations():
     with pytest.raises(ValidationError):
         TouchCreateRequest(channel="email", date="2026/12/22")
     payload = CompanyCreateRequest(
-        name="X", next_action_date="", next_touch_date="2026-12-31", next_message="ok"
+        name="X",
+        next_action_date="",
+        next_touch_date="2026-12-31",
+        next_message="ok",
+        linkedin="linkedin.com/company/acme/about/?trk=x",
     )
     assert payload.next_action_date is None
     assert payload.next_touch_date == "2026-12-31"
+    assert payload.linkedin == "https://www.linkedin.com/company/acme"
 
 
 @pytest.mark.asyncio
@@ -100,6 +105,7 @@ async def test_company_api_crud_contacts_touches_mirror_and_validation():
                 sector="Laticínios",
                 city="São Paulo",
                 site="https://tirolez.com",
+                linkedin="linkedin.com/company/tirolez/",
                 stage=LeadStage.CONTACTED,
                 owner="RAYOL",
                 estimated_value=100000,
@@ -111,6 +117,7 @@ async def test_company_api_crud_contacts_touches_mirror_and_validation():
         )
         assert company["name"] == "Tirolez"
         assert company["owner"] == "rayol"
+        assert company["linkedin"] == "https://www.linkedin.com/company/tirolez"
         company_id = UUID(company["id"])
 
         contact = await add_company_contact(
@@ -150,11 +157,13 @@ async def test_company_api_crud_contacts_touches_mirror_and_validation():
                 estimated_value=150000,
                 next_message="Nova mensagem",
                 next_touch_date="",
+                linkedin="https://www.linkedin.com/company/tirolez-laticinios/",
                 archived_at="2026-12-22T10:00:00",
             ),
             db=session,
         )
         assert updated["stage"] == "proposal"
+        assert updated["linkedin"] == "https://www.linkedin.com/company/tirolez-laticinios"
         assert updated["next_touch_date"] is None
         assert updated["archived_at"].startswith("2026-12-22T10:00:00")
         lead_row = (

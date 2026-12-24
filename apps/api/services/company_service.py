@@ -29,6 +29,7 @@ COMPANY_UPDATE_FIELDS = {
     "sector",
     "city",
     "site",
+    "linkedin",
     "stage",
     "owner",
     "estimated_value",
@@ -130,6 +131,7 @@ def _company_values_from_defaults(defaults: dict | None, owner: str | None = Non
         "sector": _clean_optional_text(defaults.get("sector")),
         "city": _clean_optional_text(defaults.get("city")),
         "site": _clean_optional_text(defaults.get("site")),
+        "linkedin": _clean_optional_text(defaults.get("linkedin")),
         "stage": stage,
         "owner": owner if owner is not None else _clean_optional_text(defaults.get("owner")),
         "estimated_value": _validated_estimated_value(defaults.get("estimated_value")),
@@ -179,6 +181,7 @@ async def create_company_record(
     sector: str | None = None,
     city: str | None = None,
     site: str | None = None,
+    linkedin: str | None = None,
     stage: LeadStage = LeadStage.NEW,
     owner: str | None = None,
     estimated_value: float | None = None,
@@ -201,6 +204,7 @@ async def create_company_record(
         sector=_clean_optional_text(sector),
         city=_clean_optional_text(city),
         site=_clean_optional_text(site),
+        linkedin=_clean_optional_text(linkedin),
         stage=stage,
         owner=validated_owner,
         estimated_value=_validated_estimated_value(estimated_value),
@@ -287,7 +291,7 @@ async def update_company_fields(
     if name_update is not None:
         company.name = name_update
         company.normalized_name = normalized_update
-    for field in ("sector", "city", "site"):
+    for field in ("sector", "city", "site", "linkedin"):
         if field in updates:
             setattr(company, field, _clean_optional_text(updates[field]))
     for field, value in validated.items():

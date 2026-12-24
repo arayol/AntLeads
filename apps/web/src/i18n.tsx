@@ -244,6 +244,10 @@ const translations: Record<Language, Record<string, string>> = {
     'Lead refreshed from LinkedIn': 'Lead atualizado pelo LinkedIn',
     'Lead refreshed from LinkedIn ({{fields}})': 'Lead atualizado pelo LinkedIn ({{fields}})',
     'Could not refresh lead from LinkedIn': 'Não foi possível atualizar o lead pelo LinkedIn',
+    'Company refreshed from LinkedIn': 'Empresa atualizada pelo LinkedIn',
+    'Company refreshed from LinkedIn ({{fields}})': 'Empresa atualizada pelo LinkedIn ({{fields}})',
+    'Could not refresh company from LinkedIn':
+      'Não foi possível atualizar a empresa pelo LinkedIn',
     'Profile is not a 1st-degree connection; capture skipped.': 'Perfil não é conexão de 1º grau; captura ignorada.',
     Sector: 'Setor',
     City: 'Cidade',
@@ -638,6 +642,10 @@ const translations: Record<Language, Record<string, string>> = {
     'Lead refreshed from LinkedIn': 'Lead actualizado desde LinkedIn',
     'Lead refreshed from LinkedIn ({{fields}})': 'Lead actualizado desde LinkedIn ({{fields}})',
     'Could not refresh lead from LinkedIn': 'No se pudo actualizar el lead desde LinkedIn',
+    'Company refreshed from LinkedIn': 'Empresa actualizada desde LinkedIn',
+    'Company refreshed from LinkedIn ({{fields}})': 'Empresa actualizada desde LinkedIn ({{fields}})',
+    'Could not refresh company from LinkedIn':
+      'No se pudo actualizar la empresa desde LinkedIn',
     'Profile is not a 1st-degree connection; capture skipped.': 'El perfil no es una conexión de 1er grado; captura omitida.',
     Sector: 'Sector',
     City: 'Ciudad',

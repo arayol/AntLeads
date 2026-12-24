@@ -23,6 +23,8 @@ from packages.core.schemas.linkedin import (
     LinkedInActionResult,
     LinkedInActionCreateRequest,
     LinkedInCandidateInviteRequest,
+    LinkedInCompanyProfileRequest,
+    LinkedInCompanyProfileResponse,
     LinkedInConversationResponse,
     LinkedInDiscoveryRequest,
     LinkedInDiscoveryResponse,
@@ -283,6 +285,19 @@ async def list_profile_contact_targets(
 ):
     """List leads with a LinkedIn URL that are missing email and/or phone."""
     return await linkedin_service.list_contact_capture_targets(db, user, limit=limit)
+
+
+@router.post("/company/profile", response_model=LinkedInCompanyProfileResponse)
+async def capture_company_profile(
+    payload: LinkedInCompanyProfileRequest,
+    user: UserORM = Depends(get_linkedin_writer),
+    db: AsyncSession = Depends(get_db),
+):
+    """Preview or apply company details captured from a LinkedIn company page."""
+    result = await linkedin_service.capture_company_profile(db, user, payload)
+    if payload.apply and result.get("applied"):
+        await db.commit()
+    return result
 
 
 @router.post("/profile/contact", response_model=LinkedInProfileContactResponse)

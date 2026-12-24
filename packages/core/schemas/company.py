@@ -11,6 +11,7 @@ from packages.core.models.lead import (
     LeadSource,
     LeadStage,
 )
+from packages.core.models.linkedin import canonical_linkedin_company_url
 from packages.core.schemas.lead import validate_iso_date
 
 
@@ -39,6 +40,7 @@ class CompanyCreateRequest(BaseModel):
     sector: str | None = Field(default=None, max_length=120)
     city: str | None = Field(default=None, max_length=120)
     site: str | None = Field(default=None, max_length=500)
+    linkedin: str | None = Field(default=None, max_length=500)
     stage: LeadStage = LeadStage.NEW
     owner: str | None = Field(default=None, max_length=120)
     estimated_value: float | None = Field(default=None, ge=0)
@@ -46,6 +48,11 @@ class CompanyCreateRequest(BaseModel):
     next_message: str | None = Field(default=None, max_length=2000)
     next_touch_date: str | None = None
     archived_at: datetime | None = None
+
+    @field_validator("linkedin", mode="after")
+    @classmethod
+    def normalize_linkedin(cls, value):
+        return canonical_linkedin_company_url(value) if value else value
 
     @field_validator("next_action_date", mode="before")
     @classmethod
@@ -70,6 +77,7 @@ class CompanyUpdateRequest(BaseModel):
     sector: str | None = Field(default=None, max_length=120)
     city: str | None = Field(default=None, max_length=120)
     site: str | None = Field(default=None, max_length=500)
+    linkedin: str | None = Field(default=None, max_length=500)
     stage: LeadStage | None = None
     owner: str | None = Field(default=None, max_length=120)
     estimated_value: float | None = Field(default=None, ge=0)
@@ -77,6 +85,11 @@ class CompanyUpdateRequest(BaseModel):
     next_message: str | None = Field(default=None, max_length=2000)
     next_touch_date: str | None = None
     archived_at: datetime | None = None
+
+    @field_validator("linkedin", mode="after")
+    @classmethod
+    def normalize_linkedin(cls, value):
+        return canonical_linkedin_company_url(value) if value else value
 
     @field_validator("next_action_date", mode="before")
     @classmethod

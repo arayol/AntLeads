@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { RefreshCw } from 'lucide-react'
 import { useTranslation } from '../i18n'
 import type { CompanyView, CompanyTimelineItem } from '../data/companyView'
+import { captureCompanyFromLinkedIn } from '../services/linkedinBridge'
 import {
   LEAD_STAGES,
   TOUCH_CHANNELS,
@@ -42,6 +44,7 @@ interface CompanyFormState {
   sector: string
   city: string
   site: string
+  linkedin: string
   stage: string
   owner: string
   estimated_value: string
@@ -70,6 +73,7 @@ function formFromSummary(summary: CompanySummary): CompanyFormState {
     sector: summary.sector ?? '',
     city: summary.city ?? '',
     site: summary.site ?? '',
+    linkedin: summary.linkedin ?? '',
     stage: summary.stage ?? 'new',
     owner: summary.owner ?? '',
     estimated_value:
@@ -118,11 +122,13 @@ export default function CompanyPanel({
   onClose,
   onOpenContact,
   onCompanyChanged,
+  notify,
 }: {
   company: CompanyView
   onClose: () => void
   onOpenContact: (contactId: string) => void
   onCompanyChanged?: () => void
+  notify?: (message: string) => void
 }) {
   const { t } = useTranslation()
   const closeRef = useRef<HTMLButtonElement>(null)
@@ -134,6 +140,7 @@ export default function CompanyPanel({
   const [error, setError] = useState('')
   const [editingCompany, setEditingCompany] = useState(false)
   const [savingCompany, setSavingCompany] = useState(false)
+  const [refreshingCompany, setRefreshingCompany] = useState(false)
   const [companyForm, setCompanyForm] = useState<CompanyFormState | null>(null)
   const [editingContactId, setEditingContactId] = useState<string | null>(null)
   const [contactForm, setContactForm] = useState<ContactFormState | null>(null)
@@ -162,6 +169,7 @@ export default function CompanyPanel({
   useEffect(() => {
     setDetail(null)
     setEditingCompany(false)
+    setRefreshingCompany(false)
     setCompanyForm(null)
     setEditingContactId(null)
     setContactForm(null)
@@ -221,6 +229,9 @@ export default function CompanyPanel({
         sector: companyForm.sector.trim() || null,
         city: companyForm.city.trim() || null,
         site: companyForm.site.trim() || null,
+        linkedin: companyForm.linkedin.trim()
+          ? normalizeLinkedInUrl(companyForm.linkedin.trim())
+          : null,
         stage: companyForm.stage as CompanySummary['stage'],
         owner: companyForm.owner.trim() || null,
         estimated_value:
@@ -242,6 +253,48 @@ export default function CompanyPanel({
       setError(errorDetail(err, t('Could not save changes')))
     } finally {
       setSavingCompany(false)
+    }
+  }
+
+  const refreshCompanyFromLinkedIn = async () => {
+    if (!companyId || !summary) return
+    setRefreshingCompany(true)
+    setError('')
+    try {
+      const result = await captureCompanyFromLinkedIn({
+        companyId,
+        companyName: summary.name || company.name,
+        linkedinUrl: summary.linkedin || null,
+      })
+      if (!result.matched) {
+        throw new Error(result.detail || t('Could not refresh company from LinkedIn'))
+      }
+      await loadDetail()
+      onCompanyChanged?.()
+      const changedLabels = (result.fields || [])
+        .filter((field) => field.changed)
+        .map((field) => field.label)
+        .filter(Boolean)
+      const updated = changedLabels.length
+        ? changedLabels
+        : (result.updated_fields || []).filter(Boolean)
+      if (updated.length) {
+        notify?.(
+          t('Company refreshed from LinkedIn ({{fields}})', { fields: updated.join(', ') })
+        )
+      } else if (result.detail) {
+        notify?.(result.detail)
+      } else {
+        notify?.(t('Company refreshed from LinkedIn'))
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : errorDetail(err, t('Could not refresh company from LinkedIn'))
+      )
+    } finally {
+      setRefreshingCompany(false)
     }
   }
 
@@ -360,9 +413,21 @@ export default function CompanyPanel({
           <div className="lf-section-head">
             <h3>{t('Company summary')}</h3>
             {canEdit && !editingCompany && (
-              <button type="button" className="lf-btn" onClick={startEditingCompany}>
-                {t('Edit company')}
-              </button>
+              <div className="lf-company-head-actions">
+                <button
+                  type="button"
+                  className="lf-btn"
+                  onClick={() => void refreshCompanyFromLinkedIn()}
+                  disabled={refreshingCompany || !summary}
+                  title={t('Refresh from LinkedIn')}
+                >
+                  <RefreshCw size={14} aria-hidden="true" />
+                  {refreshingCompany ? t('Refreshing...') : t('Refresh from LinkedIn')}
+                </button>
+                <button type="button" className="lf-btn" onClick={startEditingCompany}>
+                  {t('Edit company')}
+                </button>
+              </div>
             )}
           </div>
           {editingCompany && companyForm ? (
@@ -413,6 +478,19 @@ export default function CompanyPanel({
                     value={companyForm.site}
                     onChange={(event) =>
                       setCompanyForm({ ...companyForm, site: event.target.value })
+                    }
+                  />
+                </label>
+                <label className="lf-field">
+                  <span className="lf-label">LinkedIn</span>
+                  <input
+                    className="lf-input"
+                    type="text"
+                    inputMode="url"
+                    placeholder="https://www.linkedin.com/company/..."
+                    value={companyForm.linkedin}
+                    onChange={(event) =>
+                      setCompanyForm({ ...companyForm, linkedin: event.target.value })
                     }
                   />
                 </label>
@@ -554,6 +632,22 @@ export default function CompanyPanel({
                   </div>
                 </div>
               )}
+              <div>
+                <span className="lf-label">LinkedIn</span>
+                <div>
+                  {summary?.linkedin ? (
+                    <a
+                      href={normalizeLinkedInUrl(summary.linkedin)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {summary.linkedin}
+                    </a>
+                  ) : (
+                    '—'
+                  )}
+                </div>
+              </div>
               <div className="lf-comp-message">
                 <span className="lf-label">{t('Next message')}</span>
                 <div>{displayNextMessage || '—'}</div>

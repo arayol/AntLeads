@@ -331,6 +331,7 @@ async def ensure_company_schema(engine) -> None:
             ("sector", "VARCHAR(120)"),
             ("city", "VARCHAR(120)"),
             ("site", "VARCHAR(500)"),
+            ("linkedin", "VARCHAR(500)"),
             ("stage", "VARCHAR(20) NOT NULL DEFAULT 'NEW'"),
             ("owner", "VARCHAR(120)"),
             ("estimated_value", "FLOAT"),

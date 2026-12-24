@@ -31,6 +31,7 @@ from apps.api.models import (
     McpKeyUsageORM,
     UserORM,
 )
+from apps.api.services.companies import normalize_company_name
 from apps.api.services.company_service import (
     create_touch,
     link_contact_to_company,
@@ -54,6 +55,7 @@ from packages.core.models.linkedin import (
     LinkedInActionStatus,
     LinkedInActionType,
     LinkedInMessageDirection,
+    canonical_linkedin_company_url,
     canonical_linkedin_profile_url,
     is_first_degree_connection,
     linkedin_profile_key,
@@ -63,6 +65,7 @@ from packages.core.models.linkedin import (
 from packages.core.schemas.linkedin import (
     LinkedInActionResult,
     LinkedInActionCreateRequest,
+    LinkedInCompanyProfileRequest,
     LinkedInConversationSync,
     LinkedInDiscoveryProfile,
     LinkedInDiscoveryRequest,
@@ -1801,6 +1804,96 @@ async def list_contact_capture_targets(
     targets.sort(key=lambda item: (-len(item["missing"]), (item["name"] or "").casefold()))
     total = len(targets)
     return {"total": total, "targets": targets[: max(1, min(limit, 100))]}
+
+
+async def capture_company_profile(
+    db: AsyncSession, user: UserORM, payload: LinkedInCompanyProfileRequest
+) -> dict:
+    """Preview or apply company fields captured from a LinkedIn company page."""
+    company: CompanyORM | None = None
+    if payload.company_id is not None:
+        company = await db.get(CompanyORM, payload.company_id)
+    elif payload.name:
+        normalized = normalize_company_name(payload.name)
+        if normalized:
+            result = await db.execute(
+                select(CompanyORM)
+                .where(CompanyORM.normalized_name == normalized)
+                .order_by(CompanyORM.created_at)
+                .limit(1)
+            )
+            company = result.scalar_one_or_none()
+    company_name = (
+        " ".join((payload.name or "").strip().split())[:255]
+        or (company.name if company is not None else None)
+    )
+    captured = {
+        "name": company_name,
+        "linkedin": canonical_linkedin_company_url(payload.linkedin) if payload.linkedin else None,
+        "sector": " ".join((payload.sector or "").strip().split())[:120] or None,
+        "city": " ".join((payload.city or "").strip().split())[:120] or None,
+        "site": " ".join((payload.site or "").strip().split())[:500] or None,
+    }
+    if company is None:
+        return {
+            "matched": False,
+            "company_id": None,
+            "company_name": company_name,
+            "linkedin": captured["linkedin"],
+            "fields": [],
+            "captured": captured,
+            "applied": False,
+            "updated_fields": [],
+            "detail": "Empresa não encontrada.",
+        }
+
+    fields: list[dict] = []
+    updates: dict[str, str] = {}
+    for field, label in (
+        ("sector", "Setor"),
+        ("city", "Cidade"),
+        ("site", "Site"),
+        ("linkedin", "LinkedIn"),
+    ):
+        value = captured.get(field)
+        if not value:
+            continue
+        current = getattr(company, field, None)
+        current_text = str(current).strip() if current not in (None, "") else None
+        changed = current_text != value
+        fields.append(
+            {
+                "field": field,
+                "label": label,
+                "current": current_text,
+                "captured": value,
+                "changed": changed,
+            }
+        )
+        if changed:
+            updates[field] = value
+
+    detail = None
+    if not any(captured.get(field) for field in ("sector", "city", "site", "linkedin")):
+        detail = "Nenhum dado da empresa visível foi encontrado nesta página do LinkedIn."
+    applied = False
+    updated_fields: list[str] = []
+    if payload.apply and updates:
+        await update_company_fields(db, company, updates, validate_owner=False)
+        await db.flush()
+        applied = True
+        updated_fields = list(updates.keys())
+    return {
+        "matched": True,
+        "company_id": str(company.id),
+        "company_name": company.name,
+        "linkedin": getattr(company, "linkedin", None) or captured["linkedin"],
+        "fields": fields,
+        "captured": captured,
+        "applied": applied,
+        "updated_fields": updated_fields,
+        "detail": detail,
+    }
 
 
 async def capture_profile_contact(

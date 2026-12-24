@@ -124,6 +124,26 @@ async def test_schema_migration_creates_companies_and_adds_company_id():
 
 
 @pytest.mark.asyncio
+async def test_schema_migration_adds_linkedin_column_to_existing_companies_table():
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "CREATE TABLE companies (id CHAR(32) PRIMARY KEY, name TEXT, "
+                "normalized_name TEXT, created_at DATETIME, updated_at DATETIME)"
+            )
+        )
+    await ensure_company_schema(engine)
+    async with engine.begin() as conn:
+        company_columns = {
+            row[1]
+            for row in (await conn.execute(text("PRAGMA table_info(companies)"))).fetchall()
+        }
+    assert "linkedin" in company_columns
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_dry_run_does_not_write_and_apply_is_idempotent():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
     async with engine.begin() as conn:

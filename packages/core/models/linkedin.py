@@ -110,6 +110,29 @@ def canonical_linkedin_profile_url(value: str | None) -> str | None:
     )
 
 
+def canonical_linkedin_company_url(value: str | None) -> str | None:
+    """Return https://www.linkedin.com/company/<slug> without query or trailing slash."""
+    if value is None:
+        return None
+    raw = str(value).strip()
+    if not raw:
+        return None
+    candidate = raw if re.match(r"^https?://", raw, re.IGNORECASE) else f"https://{raw}"
+    try:
+        parsed = urlsplit(candidate)
+    except ValueError:
+        return raw
+    host = (parsed.hostname or "").lower()
+    if host in {"linkedin.com", "www.linkedin.com"}:
+        match = re.search(r"/company/([^/?#]+)", parsed.path, re.IGNORECASE)
+        if match:
+            return f"https://www.linkedin.com/company/{match.group(1)}"
+        return urlunsplit(("https", "www.linkedin.com", parsed.path.rstrip("/"), "", ""))
+    return urlunsplit(
+        (parsed.scheme.lower() or "https", parsed.netloc, parsed.path.rstrip("/"), "", "")
+    )
+
+
 def linkedin_profile_key(value: str | None) -> str | None:
     """Case-insensitive key used to match leads with synced conversations."""
     canonical = canonical_linkedin_profile_url(value)

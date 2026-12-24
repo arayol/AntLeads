@@ -845,6 +845,7 @@ export default function LeadsPage() {
           onClose={() => setActiveCompanyKey(null)}
           onOpenContact={(contactId) => setOpenId(contactId)}
           onCompanyChanged={refreshCompanyData}
+          notify={notify}
         />
       )}
 

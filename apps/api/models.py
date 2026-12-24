@@ -36,6 +36,7 @@ class CompanyORM(Base):
     sector = Column(String(120), nullable=True)
     city = Column(String(120), nullable=True)
     site = Column(String(500), nullable=True)
+    linkedin = Column(String(500), nullable=True)
     stage = Column(Enum(LeadStage), nullable=False, default=LeadStage.NEW, index=True)
     owner = Column(String(120), nullable=True)
     estimated_value = Column(Float, nullable=True)

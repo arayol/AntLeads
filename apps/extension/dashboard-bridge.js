@@ -22,35 +22,67 @@
       });
       return;
     }
-    if (data.type !== 'CAPTURE_LEAD_CONTACT') return;
-    const requestId = data.requestId || null;
-    chrome.runtime
-      .sendMessage({
-        type: 'CAPTURE_PROFILE_CONTACT_FOR_LEAD',
-        leadId: data.leadId || null,
-        leadName: data.leadName || null,
-        profileUrl: data.profileUrl || null,
-      })
-      .then((response) => {
-        respond({
-          source: SOURCE_EXTENSION,
-          type: 'CAPTURE_LEAD_CONTACT_RESULT',
-          requestId,
-          ok: Boolean(response && response.ok),
-          result: response?.result || null,
-          error: response?.error || null,
+    if (data.type === 'CAPTURE_LEAD_CONTACT') {
+      const requestId = data.requestId || null;
+      chrome.runtime
+        .sendMessage({
+          type: 'CAPTURE_PROFILE_CONTACT_FOR_LEAD',
+          leadId: data.leadId || null,
+          leadName: data.leadName || null,
+          profileUrl: data.profileUrl || null,
+        })
+        .then((response) => {
+          respond({
+            source: SOURCE_EXTENSION,
+            type: 'CAPTURE_LEAD_CONTACT_RESULT',
+            requestId,
+            ok: Boolean(response && response.ok),
+            result: response?.result || null,
+            error: response?.error || null,
+          });
+        })
+        .catch((error) => {
+          respond({
+            source: SOURCE_EXTENSION,
+            type: 'CAPTURE_LEAD_CONTACT_RESULT',
+            requestId,
+            ok: false,
+            result: null,
+            error: String(error?.message || error),
+          });
         });
-      })
-      .catch((error) => {
-        respond({
-          source: SOURCE_EXTENSION,
-          type: 'CAPTURE_LEAD_CONTACT_RESULT',
-          requestId,
-          ok: false,
-          result: null,
-          error: String(error?.message || error),
+      return;
+    }
+    if (data.type === 'CAPTURE_COMPANY_PROFILE') {
+      const requestId = data.requestId || null;
+      chrome.runtime
+        .sendMessage({
+          type: 'CAPTURE_COMPANY_PROFILE_FOR_COMPANY',
+          companyId: data.companyId || null,
+          companyName: data.companyName || null,
+          linkedinUrl: data.linkedinUrl || null,
+        })
+        .then((response) => {
+          respond({
+            source: SOURCE_EXTENSION,
+            type: 'CAPTURE_COMPANY_PROFILE_RESULT',
+            requestId,
+            ok: Boolean(response && response.ok),
+            result: response?.result || null,
+            error: response?.error || null,
+          });
+        })
+        .catch((error) => {
+          respond({
+            source: SOURCE_EXTENSION,
+            type: 'CAPTURE_COMPANY_PROFILE_RESULT',
+            requestId,
+            ok: false,
+            result: null,
+            error: String(error?.message || error),
+          });
         });
-      });
+    }
   });
 
   respond({

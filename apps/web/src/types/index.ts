@@ -100,6 +100,7 @@ export interface CompanySummary {
   sector?: string | null
   city?: string | null
   site?: string | null
+  linkedin?: string | null
   stage: LeadStage
   owner?: string | null
   estimated_value?: number | null

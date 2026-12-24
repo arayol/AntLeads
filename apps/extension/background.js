@@ -151,6 +151,11 @@ function isExpectedTabUrl(currentUrl, expectedUrl) {
     if (/^\/in\/[^/]+\/overlay\/contact-info$/i.test(expectedPath)) {
       return /^\/in\/[^/]+\/overlay\/contact-info$/i.test(currentPath);
     }
+    const expectedCompany = expectedPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
+    const currentCompany = currentPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
+    if (expectedCompany && currentCompany) {
+      return expectedCompany[1].toLowerCase() === currentCompany[1].toLowerCase();
+    }
   } catch {
     /* fall through to exact comparison */
   }
@@ -167,6 +172,70 @@ function canonicalProfileUrl(value) {
   } catch {
     return null;
   }
+}
+
+function normalizeCompanyLinkedinUrl(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    const host = url.hostname.toLowerCase();
+    if (host !== 'linkedin.com' && host !== 'www.linkedin.com') return null;
+    const parts = url.pathname.split('/').filter(Boolean);
+    const index = parts.indexOf('company');
+    if (index === -1 || !parts[index + 1]) return null;
+    return `https://www.linkedin.com/company/${parts[index + 1]}`;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeCompanyMatchText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function chooseCompanySearchMatch(companies, companyName) {
+  const query = normalizeCompanyMatchText(companyName);
+  if (!query || !Array.isArray(companies) || !companies.length) return null;
+  const queryTokens = query.split(' ').filter((token) => token.length > 1);
+  const scored = [];
+  for (const company of companies) {
+    const name = normalizeCompanyMatchText(company?.name);
+    if (!name) continue;
+    let score = 0;
+    if (name === query) {
+      score = 100;
+    } else if (name.startsWith(query) || query.startsWith(name)) {
+      score = 85;
+    } else if (name.includes(query) || query.includes(name)) {
+      score = 80;
+    } else {
+      const nameTokens = name.split(' ').filter((token) => token.length > 1);
+      const overlap = queryTokens.filter((token) => nameTokens.includes(token)).length;
+      if (overlap > 0 && (overlap === queryTokens.length || overlap === nameTokens.length)) {
+        score = 60 + overlap;
+      }
+    }
+    if (score > 0) scored.push({ company, score });
+  }
+  if (!scored.length) return null;
+  scored.sort(
+    (a, b) =>
+      b.score - a.score ||
+      normalizeCompanyMatchText(a.company.name).length -
+        normalizeCompanyMatchText(b.company.name).length
+  );
+  const best = scored[0];
+  const tied = scored.filter(
+    (item) => item.score === best.score && item.company.linkedin_url !== best.company.linkedin_url
+  );
+  if (tied.length > 1 && best.score < 100) return null;
+  return best.company;
 }
 
 async function ensureWorkTab() {
@@ -512,6 +581,71 @@ async function captureProfileContactForLead(profileUrl, leadId, leadName) {
   return { result };
 }
 
+async function captureCompanyPageFromTab(tabId, targetUrl) {
+  await navigateAndWait(tabId, targetUrl);
+  let captured;
+  try {
+    captured = await sendToTab(tabId, { type: 'CAPTURE_COMPANY_INFO' }, 25000);
+  } catch (error) {
+    await waitForContentScript(tabId);
+    captured = await sendToTab(tabId, { type: 'CAPTURE_COMPANY_INFO' }, 25000);
+  }
+  if (!captured || !captured.ok) {
+    throw new Error(captured?.detail || 'Não foi possível ler a página da empresa no LinkedIn.');
+  }
+  return captured;
+}
+
+async function captureCompanyProfileForCompany(companyId, companyName, linkedinUrl) {
+  if (!companyId) {
+    throw new Error('Empresa sem cadastro persistido para atualizar.');
+  }
+  const cleanName = String(companyName || '').trim();
+  let targetUrl = normalizeCompanyLinkedinUrl(linkedinUrl);
+  const tabId = await ensureWorkTab();
+  if (!targetUrl) {
+    if (!cleanName) {
+      throw new Error('Informe o nome ou o link do LinkedIn da empresa.');
+    }
+    const searchUrl = `https://www.linkedin.com/search/results/companies/?keywords=${encodeURIComponent(
+      cleanName
+    )}`;
+    await navigateAndWait(tabId, searchUrl);
+    let extraction;
+    try {
+      extraction = await sendToTab(tabId, { type: 'EXTRACT_COMPANY_SEARCH_RESULTS', max: 10 }, 15000);
+    } catch (error) {
+      throw new Error(`Não foi possível ler a busca de empresas do LinkedIn: ${error.message}`);
+    }
+    const match = chooseCompanySearchMatch(extraction?.companies || [], cleanName);
+    if (!match || !match.linkedin_url) {
+      throw new Error(
+        `Não encontrei uma página de empresa correspondente a "${cleanName}" no LinkedIn. Informe o link do LinkedIn da empresa e tente novamente.`
+      );
+    }
+    targetUrl = normalizeCompanyLinkedinUrl(match.linkedin_url) || match.linkedin_url;
+  }
+  const captured = await captureCompanyPageFromTab(tabId, targetUrl);
+  const result = await apiRequest('/linkedin/company/profile', {
+    method: 'POST',
+    body: {
+      company_id: companyId,
+      name: captured.name || cleanName || null,
+      linkedin: captured.linkedin_url || targetUrl,
+      sector: captured.sector || null,
+      city: captured.city || null,
+      site: captured.site || null,
+      apply: true,
+    },
+  });
+  await addLog(
+    `Empresa atualizada pelo LinkedIn: ${
+      (result.updated_fields || []).join(', ') || 'nenhum campo novo'
+    }.`
+  );
+  return { result };
+}
+
 async function captureProfileContact() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (
@@ -820,6 +954,23 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       }
       return await withWorkLock(() =>
         captureProfileContactForLead(message.profileUrl, message.leadId, message.leadName)
+      );
+    });
+  }
+  if (message.type === 'CAPTURE_COMPANY_PROFILE_FOR_COMPANY') {
+    return respond(async () => {
+      if (batchPromise) {
+        throw new Error('Aguarde a captura em lote terminar antes de atualizar uma empresa.');
+      }
+      if (!message.companyId) {
+        throw new Error('Empresa sem cadastro persistido para atualizar.');
+      }
+      return await withWorkLock(() =>
+        captureCompanyProfileForCompany(
+          message.companyId,
+          message.companyName,
+          message.linkedinUrl
+        )
       );
     });
   }

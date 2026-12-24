@@ -1128,6 +1128,223 @@
     };
   }
 
+  function canonicalCompanyUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.origin);
+      const parts = url.pathname.split('/').filter(Boolean);
+      const index = parts.indexOf('company');
+      if (index === -1 || !parts[index + 1]) return null;
+      return `https://www.linkedin.com/company/${parts[index + 1]}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function cleanCompanyName(value) {
+    return String(value || '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/\s*\|\s*LinkedIn(?:\s*:.*)?$/i, '')
+      .trim();
+  }
+
+  function findCompanyAboutRoot() {
+    return (
+      document.querySelector(
+        '[data-test-id="about-us"], .core-section-container[data-test-id="about-us"], section[data-section="about"], #about'
+      ) ||
+      document.querySelector('main') ||
+      document.body
+    );
+  }
+
+  function extractCompanyDetail(root, key, labelPattern) {
+    if (!root) return null;
+    const direct =
+      root.querySelector(`[data-test-id="about-us__${key}"] dd`) ||
+      root.querySelector(`[data-test-id*="${key}"] dd`);
+    if (direct) {
+      const value = textOf(direct);
+      if (value) return value;
+    }
+    for (const label of root.querySelectorAll('dt')) {
+      if (!labelPattern.test(textOf(label))) continue;
+      const next = label.nextElementSibling;
+      if (next && /^DD$/i.test(next.tagName)) {
+        const value = textOf(next);
+        if (value) return value;
+      }
+      const dd = label.parentElement?.querySelector('dd');
+      if (dd) {
+        const value = textOf(dd);
+        if (value) return value;
+      }
+    }
+    for (const element of root.querySelectorAll('h3, h4, span, div')) {
+      if (element.children.length > 0) continue;
+      if (!labelPattern.test(textOf(element))) continue;
+      const next = element.nextElementSibling;
+      const nextValue = next ? textOf(next) : '';
+      if (nextValue && nextValue.length <= 160 && !labelPattern.test(nextValue)) {
+        return nextValue;
+      }
+      const parent = element.parentElement;
+      if (parent) {
+        const candidate = textOf(parent)
+          .replace(textOf(element), '')
+          .replace(/^[:：\s-]+/, '')
+          .trim();
+        if (candidate && candidate.length <= 160 && candidate !== textOf(element)) {
+          return candidate;
+        }
+      }
+    }
+    return null;
+  }
+
+  function normalizeCompanyWebsite(rawValue) {
+    const raw = String(rawValue || '').trim();
+    if (!raw) return null;
+    try {
+      const url = new URL(raw, window.location.origin);
+      const host = url.hostname.toLowerCase();
+      if (host === 'linkedin.com' || host.endsWith('.linkedin.com')) {
+        if (/\/redir\/redirect/i.test(url.pathname)) {
+          const target = url.searchParams.get('url') || url.searchParams.get('q');
+          if (target) return normalizeCompanyWebsite(target);
+        }
+        return null;
+      }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+      return url.toString().replace(/\/+$/, '');
+    } catch {
+      if (/^www\./i.test(raw) || /^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(raw)) {
+        return normalizeCompanyWebsite(`https://${raw}`);
+      }
+      return null;
+    }
+  }
+
+  function extractCompanyWebsite(root) {
+    if (!root) return null;
+    const directAnchor = root.querySelector(
+      '[data-test-id="about-us__website"] dd a[href], a[data-tracking-control-name="about_website"][href]'
+    );
+    if (directAnchor) {
+      const value = normalizeCompanyWebsite(
+        directAnchor.getAttribute('href') || directAnchor.href
+      );
+      if (value) return value;
+    }
+    for (const label of root.querySelectorAll('dt')) {
+      if (!/^(website|site|página na web|pagina na web)$/i.test(textOf(label))) continue;
+      const anchor = label.parentElement?.querySelector('dd a[href], a[href]');
+      if (!anchor) continue;
+      const value = normalizeCompanyWebsite(anchor.getAttribute('href') || anchor.href);
+      if (value) return value;
+    }
+    return null;
+  }
+
+  function cityFromHeadquarters(value) {
+    const raw = String(value || '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!raw) return null;
+    const first = raw.split(',')[0].trim();
+    return (first || raw).slice(0, 120);
+  }
+
+  async function extractCompanySearchResults(max = 10) {
+    await waitFor(() => {
+      const cards = document.querySelectorAll(
+        'li.reusable-search__result-container, li.search-result, .entity-result, li.artdeco-list__item'
+      );
+      for (const card of cards) {
+        if (card.querySelector('a[href*="/company/"]')) return true;
+      }
+      return /nenhum resultado|no results found|não encontramos|no results/i.test(
+        textOf(document.body)
+      );
+    }, 8000);
+    const cards = Array.from(
+      document.querySelectorAll(
+        'li.reusable-search__result-container, li.search-result, .entity-result, li.artdeco-list__item'
+      )
+    );
+    const seen = new Set();
+    const companies = [];
+    for (const card of cards) {
+      let best = null;
+      let name = '';
+      for (const link of card.querySelectorAll('a[href*="/company/"]')) {
+        const url = canonicalCompanyUrl(link.href);
+        if (!url) continue;
+        const candidate = cleanCompanyName(
+          textOf(link.querySelector('span[aria-hidden="true"]') || link).split('\n')[0]
+        );
+        if (!name || (candidate && candidate.length > name.length && candidate.length <= 180)) {
+          name = candidate;
+          best = { url };
+        }
+      }
+      if (!best || !name || seen.has(best.url)) continue;
+      seen.add(best.url);
+      companies.push({
+        name: name.slice(0, 255),
+        linkedin_url: best.url,
+        subtitle: textOf(card.querySelector('.entity-result__primary-subtitle')) || null,
+        location: textOf(card.querySelector('.entity-result__secondary-subtitle')) || null,
+      });
+      if (companies.length >= max) break;
+    }
+    return { companies, source_query: window.location.href };
+  }
+
+  async function captureCompanyInfo() {
+    if (!window.location.pathname.startsWith('/company/')) {
+      return {
+        ok: false,
+        status: 'failed',
+        detail: 'Abra a página de uma empresa do LinkedIn (/company/...) antes de capturar.',
+      };
+    }
+    const linkedinUrl = canonicalCompanyUrl(window.location.href);
+    if (!linkedinUrl) {
+      return { ok: false, status: 'failed', detail: 'URL da empresa no LinkedIn inválida.' };
+    }
+    const industryPattern = /^(indústria|industria|industry|setor|sector)$/i;
+    const headquartersPattern = /^(sede|headquarters|localização|localizacao|location)$/i;
+    await waitFor(() => {
+      const root = findCompanyAboutRoot();
+      if (!root) return false;
+      return Boolean(
+        extractCompanyDetail(root, 'industry', industryPattern) ||
+          extractCompanyWebsite(root) ||
+          /sobre|about/i.test(textOf(root).slice(0, 4000))
+      );
+    }, 6000);
+    const root = findCompanyAboutRoot();
+    const name =
+      cleanCompanyName(
+        textOf(document.querySelector('h1.top-card-layout__title, main h1, h1'))
+      ) || null;
+    const sectorRaw = extractCompanyDetail(root, 'industry', industryPattern);
+    const headquartersRaw = extractCompanyDetail(root, 'headquarters', headquartersPattern);
+    return {
+      ok: true,
+      status: 'done',
+      name,
+      profile_url: linkedinUrl,
+      linkedin_url: linkedinUrl,
+      sector: sectorRaw ? sectorRaw.slice(0, 120) : null,
+      city: cityFromHeadquarters(headquartersRaw),
+      site: extractCompanyWebsite(root),
+      headquarters: headquartersRaw,
+    };
+  }
+
   function extractSearchResults(max = 50) {
     const cards = Array.from(
       document.querySelectorAll(
@@ -1228,6 +1445,22 @@
     }
     if (message.type === 'CAPTURE_CONTACT_INFO') {
       captureContactInfo()
+        .then(respond)
+        .catch((error) =>
+          respond({ ok: false, status: 'failed', detail: String(error?.message || error) })
+        );
+      return true;
+    }
+    if (message.type === 'EXTRACT_COMPANY_SEARCH_RESULTS') {
+      extractCompanySearchResults(message.max || 10)
+        .then(respond)
+        .catch((error) =>
+          respond({ ok: false, status: 'failed', detail: String(error?.message || error) })
+        );
+      return true;
+    }
+    if (message.type === 'CAPTURE_COMPANY_INFO') {
+      captureCompanyInfo()
         .then(respond)
         .catch((error) =>
           respond({ ok: false, status: 'failed', detail: String(error?.message || error) })

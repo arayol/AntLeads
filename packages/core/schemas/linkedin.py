@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from packages.core.models.linkedin import (
     LinkedInActionType,
     LinkedInMessageDirection,
+    canonical_linkedin_company_url,
     canonical_linkedin_profile_url,
     normalize_connection_degree,
 )
@@ -203,6 +204,43 @@ class LinkedInProfileContactResponse(BaseModel):
     captured: dict = Field(default_factory=dict)
     applied: bool = False
     skipped: bool = False
+    updated_fields: list[str] = Field(default_factory=list)
+    detail: str | None = None
+
+
+class LinkedInCompanyProfileRequest(BaseModel):
+    """Company details captured from a LinkedIn company page."""
+
+    company_id: UUID | None = None
+    name: str | None = Field(default=None, max_length=255)
+    linkedin: str | None = Field(default=None, max_length=500)
+    sector: str | None = Field(default=None, max_length=120)
+    city: str | None = Field(default=None, max_length=120)
+    site: str | None = Field(default=None, max_length=500)
+    apply: bool = True
+
+    @field_validator("linkedin", mode="after")
+    @classmethod
+    def canonicalize_linkedin(cls, value):
+        return canonical_linkedin_company_url(value) if value else value
+
+
+class LinkedInCompanyProfileField(BaseModel):
+    field: str
+    label: str
+    current: str | None = None
+    captured: str | None = None
+    changed: bool = False
+
+
+class LinkedInCompanyProfileResponse(BaseModel):
+    matched: bool
+    company_id: str | None = None
+    company_name: str | None = None
+    linkedin: str | None = None
+    fields: list[LinkedInCompanyProfileField] = Field(default_factory=list)
+    captured: dict = Field(default_factory=dict)
+    applied: bool = False
     updated_fields: list[str] = Field(default_factory=list)
     detail: str | None = None
 
