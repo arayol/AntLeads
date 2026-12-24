@@ -106,13 +106,24 @@
       const degree = normalizeDegree(textOf(node));
       if (degree) return degree;
     }
-    const scope =
+    const scopes =
       root === document
-        ? document.querySelector('.pv-text-details__left-panel, .ph5.pb5')
-        : root;
-    if (scope) {
-      const degree = normalizeDegree((scope.innerText || '').slice(0, 1500));
+        ? [
+            document.querySelector(
+              '.pv-text-details__left-panel, .ph5.pb5, .pv-top-card, .profile-top-card'
+            ),
+            document.querySelector('main'),
+          ].filter(Boolean)
+        : [root];
+    for (const scope of scopes) {
+      const text = (scope.innerText || '').slice(0, 2500);
+      const degree = normalizeDegree(text);
       if (degree) return degree;
+      const match = text.match(/\b(1|2|3)\s*(?:st|nd|rd|º|°|er|e|grau|degree)\b/i);
+      if (match) {
+        const normalized = normalizeDegree(match[0]);
+        if (normalized) return normalized;
+      }
     }
     return null;
   }
@@ -800,6 +811,29 @@
     if (!profileUrl) {
       return { ok: false, status: 'failed', detail: 'URL do perfil do LinkedIn inválida.' };
     }
+    let degree = readDegree(document);
+    if (!degree && !isContactOverlayPath()) {
+      const hasConnect = Boolean(findButton(CONNECT_BUTTON_PATTERNS));
+      const hasMessage = Boolean(findButton(MESSAGE_BUTTON_PATTERNS));
+      if (hasConnect && !hasMessage) degree = '2nd';
+    }
+    if (degree && degree !== '1st') {
+      const degreeLabel = degree === '2nd' ? '2º' : '3º+';
+      return {
+        ok: true,
+        status: 'done',
+        skipped: true,
+        connection_degree: degree,
+        profile_url: profileUrl,
+        name: cleanProfileName(textOf(document.querySelector('main h1, h1'))) || null,
+        headline: null,
+        emails: [],
+        phones: [],
+        websites: [],
+        address: null,
+        detail: `Perfil de ${degreeLabel} grau; captura ignorada (somente 1º grau).`,
+      };
+    }
     const isOverlayPage = isContactOverlayPath();
     let modal = null;
     let openedByUs = false;
@@ -873,6 +907,7 @@
       profile_url: profileUrl,
       name,
       headline: cleanHeadline || null,
+      connection_degree: degree || null,
       ...contact,
     };
   }

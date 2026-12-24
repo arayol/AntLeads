@@ -113,6 +113,10 @@ criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ati
    2,5–4 s) e aplica automaticamente apenas e-mail/telefone/site/endereço que estiverem
    vazios (`apply=true&only_missing=true`). O progresso fica salvo no navegador e pode ser
    interrompido pelo popup; perfis sem dados visíveis contam como “sem dados”.
+9. **Somente 1º grau:** antes de abrir Dados de contato, a extensão verifica o grau do
+   perfil. Perfis de 2º/3º grau são ignorados, o grau é salvo no lead e eles saem da fila
+   de captura nas execuções seguintes. Leads já marcados como 2º/3º também são excluídos
+   de `/profile/contact/targets`.
 
 ### 5. Convites de conexão
 

@@ -162,8 +162,14 @@ class LinkedInProfileContactRequest(BaseModel):
     phones: list[str] = Field(default_factory=list, max_length=20)
     websites: list[str] = Field(default_factory=list, max_length=20)
     address: str | None = Field(default=None, max_length=500)
+    connection_degree: str | None = Field(default=None, max_length=30)
     apply: bool = False
     only_missing: bool = False
+
+    @field_validator("connection_degree", mode="after")
+    @classmethod
+    def normalize_degree(cls, value):
+        return normalize_connection_degree(value) if value else value
 
     @field_validator("profile_url", mode="after")
     @classmethod
@@ -190,6 +196,7 @@ class LinkedInProfileContactResponse(BaseModel):
     fields: list[LinkedInProfileContactField] = Field(default_factory=list)
     captured: dict = Field(default_factory=dict)
     applied: bool = False
+    skipped: bool = False
     updated_fields: list[str] = Field(default_factory=list)
     detail: str | None = None
 

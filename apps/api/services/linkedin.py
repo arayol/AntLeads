@@ -1774,6 +1774,9 @@ async def list_contact_capture_targets(
         url = canonical_linkedin_profile_url(info.get("linkedin"))
         if not url or "linkedin.com/in/" not in url:
             continue
+        degree = normalize_connection_degree(info.get("linkedin_degree"))
+        if degree and degree != DEGREE_FIRST:
+            continue
         email = str(info.get("email") or "").strip()
         phone = str(info.get("phone") or "").strip()
         missing: list[str] = []
@@ -1848,6 +1851,27 @@ async def capture_profile_contact(
                 "Verifique se a URL do LinkedIn ou o nome do lead estão corretos."
             ),
         }
+
+    normalized_degree = normalize_connection_degree(payload.connection_degree)
+    if normalized_degree and normalized_degree != DEGREE_FIRST:
+        if payload.apply:
+            await _apply_degree(db, lead=lead, conversation=None, degree=normalized_degree, now=_utcnow())
+            await db.flush()
+        degree_label = "2º" if normalized_degree == "2nd" else "3º+"
+        return {
+            "matched": True,
+            "lead_id": str(lead.id),
+            "lead_name": lead.name,
+            "profile_url": profile_url,
+            "fields": [],
+            "captured": {**captured, "connection_degree": normalized_degree},
+            "applied": bool(payload.apply),
+            "skipped": True,
+            "updated_fields": ["linkedin_degree"] if payload.apply else [],
+            "detail": f"Perfil de {degree_label} grau; captura ignorada (somente 1º grau).",
+        }
+    if normalized_degree == DEGREE_FIRST:
+        await _apply_degree(db, lead=lead, conversation=None, degree=normalized_degree, now=_utcnow())
 
     info = lead.contact_info or {}
     fields: list[dict] = []

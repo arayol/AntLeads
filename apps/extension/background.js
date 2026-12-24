@@ -446,6 +446,7 @@ async function captureProfileContact() {
     phones: captured.phones || [],
     websites: captured.websites || [],
     address: captured.address || null,
+    connection_degree: captured.connection_degree || null,
   };
   const result = await apiRequest('/linkedin/profile/contact', {
     method: 'POST',
@@ -472,6 +473,7 @@ async function runContactBatch(maxProfiles = 25) {
     filled: 0,
     updated: 0,
     noData: 0,
+    skipped: 0,
     failed: 0,
     current: '',
     startedAt: new Date().toISOString(),
@@ -533,6 +535,7 @@ async function runContactBatch(maxProfiles = 25) {
             phones: captured.phones || [],
             websites: captured.websites || [],
             address: captured.address || null,
+            connection_degree: captured.connection_degree || null,
             apply: true,
             only_missing: true,
           },
@@ -540,16 +543,21 @@ async function runContactBatch(maxProfiles = 25) {
         if (!result?.matched) {
           throw new Error(result?.detail || 'Lead não encontrado para este perfil.');
         }
-        const updated = result.updated_fields || [];
-        if (updated.length) state.updated += 1;
-        if (updated.some((field) => field === 'email' || field === 'phone')) {
-          state.filled += 1;
+        if (result.skipped) {
+          state.skipped = (state.skipped || 0) + 1;
+          state.lastDetail = result.detail || 'Perfil fora da rede; ignorado.';
         } else {
-          state.noData += 1;
+          const updated = result.updated_fields || [];
+          if (updated.length) state.updated += 1;
+          if (updated.some((field) => field === 'email' || field === 'phone')) {
+            state.filled += 1;
+          } else {
+            state.noData += 1;
+          }
+          state.lastDetail =
+            result.detail ||
+            (updated.length ? `Atualizado: ${updated.join(', ')}` : 'Nenhum dado novo');
         }
-        state.lastDetail =
-          result.detail ||
-          (updated.length ? `Atualizado: ${updated.join(', ')}` : 'Nenhum dado novo');
       } catch (error) {
         const detail = String(error?.message || error);
         if (/Captura em lote interrompida/i.test(detail)) {
@@ -585,7 +593,7 @@ async function runContactBatch(maxProfiles = 25) {
     await addLog(
       `Captura em lote ${state.canceled ? 'interrompida' : 'concluída'}: ` +
         `${state.processed}/${state.total} perfis, ${state.filled} com e-mail/telefone, ` +
-        `${state.noData} sem dados novos, ${state.failed} falha(s).`
+        `${state.noData} sem dados novos, ${state.skipped || 0} fora da rede, ${state.failed} falha(s).`
     );
   }
   return state;
@@ -745,6 +753,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         filled: 0,
         updated: 0,
         noData: 0,
+        skipped: 0,
         failed: 0,
         current: 'Consultando leads...',
         startedAt: new Date().toISOString(),

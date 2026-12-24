@@ -23,7 +23,8 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
 - **Capturar em lote (e-mail/telefone)**: busca até 25 leads com URL do LinkedIn e sem
   e-mail e/ou telefone, abre cada perfil na página `/overlay/contact-info/` em segundo
   plano e preenche automaticamente somente os campos vazios. O popup mostra o progresso e
-  permite interromper após o perfil atual.
+  permite interromper após o perfil atual. Perfis de 2º/3º grau são ignorados antes de
+  abrir Dados de contato e removidos das próximas execuções.
 - **Processar fila agora**: executa imediatamente a próxima ação aprovada/na fila. O alarme
   também consulta a fila a cada minuto.
 - **Sincronizar automaticamente**: a cada ~15 minutos sincroniza até 10 conversas.

@@ -743,6 +743,38 @@ async def test_contact_capture_targets_and_only_missing_updates(db):
     assert both_missing.contact_info.get("email") is None
 
 
+@pytest.mark.asyncio
+async def test_non_first_degree_profile_is_skipped_and_removed_from_targets(db):
+    user = await _user(db)
+    lead = await _lead(db, url="https://www.linkedin.com/in/second-degree", degree=None, name="Segundo Grau")
+    before = await service.list_contact_capture_targets(db, user, limit=10)
+    assert before["total"] == 1
+
+    result = await service.capture_profile_contact(
+        db,
+        user,
+        LinkedInProfileContactRequest(
+            profile_url="https://www.linkedin.com/in/second-degree",
+            name="Segundo Grau",
+            emails=["nao-salvar@example.com"],
+            phones=["+55 11 90000-0000"],
+            connection_degree="2º grau",
+            apply=True,
+            only_missing=True,
+        ),
+    )
+    assert result["matched"] is True
+    assert result["skipped"] is True
+    assert result["updated_fields"] == ["linkedin_degree"]
+    assert "2º grau" in result["detail"]
+    assert lead.contact_info["linkedin_degree"] == "2nd"
+    assert "email" not in lead.contact_info
+    assert "phone" not in lead.contact_info
+
+    after = await service.list_contact_capture_targets(db, user, limit=10)
+    assert after["total"] == 0
+
+
 async def _find_lead(session, url):
     from sqlalchemy import select
 

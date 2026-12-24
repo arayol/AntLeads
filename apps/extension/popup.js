@@ -300,7 +300,7 @@ function renderBatchState(state) {
   const progress = state.total ? `${state.processed}/${state.total}` : 'consultando...';
   const counts = `E-mail/telefone preenchidos: ${state.filled ?? 0} · Sem dados: ${
     state.noData ?? 0
-  } · Falhas: ${state.failed ?? 0}`;
+  } · Fora da rede (2º/3º): ${state.skipped ?? 0} · Falhas: ${state.failed ?? 0}`;
   if (state.running) {
     els.batchStatus.textContent = `Capturando ${progress}${
       state.current ? ` · Perfil atual: ${state.current}` : ''
