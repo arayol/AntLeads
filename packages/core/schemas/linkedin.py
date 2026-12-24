@@ -159,6 +159,9 @@ class LinkedInProfileContactRequest(BaseModel):
     lead_id: UUID | None = None
     name: str | None = Field(default=None, max_length=200)
     headline: str | None = Field(default=None, max_length=500)
+    title: str | None = Field(default=None, max_length=200)
+    company: str | None = Field(default=None, max_length=255)
+    city: str | None = Field(default=None, max_length=120)
     emails: list[str] = Field(default_factory=list, max_length=20)
     phones: list[str] = Field(default_factory=list, max_length=20)
     websites: list[str] = Field(default_factory=list, max_length=20)

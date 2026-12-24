@@ -1849,6 +1849,9 @@ async def capture_profile_contact(
         "profile_url": profile_url,
         "name": captured_name,
         "headline": " ".join((payload.headline or "").strip().split())[:500] or None,
+        "title": " ".join((payload.title or "").strip().split())[:200] or None,
+        "company": " ".join((payload.company or "").strip().split())[:255] or None,
+        "city": " ".join((payload.city or "").strip().split())[:120] or None,
         "emails": _clean_contact_values(payload.emails, max_length=320),
         "phones": _clean_contact_values(payload.phones, max_length=80),
         "websites": _clean_contact_values(payload.websites, max_length=500),
@@ -1923,6 +1926,27 @@ async def capture_profile_contact(
         )
         updates["linkedin"] = profile_url
 
+    for field, label in (("title", "Cargo"), ("company", "Empresa"), ("city", "Cidade")):
+        value = captured.get(field)
+        if not value:
+            continue
+        current = info.get(field)
+        current_text = str(current).strip() if current not in (None, "") else None
+        if payload.only_missing and current_text is not None:
+            continue
+        changed = current_text != value
+        fields.append(
+            {
+                "field": field,
+                "label": label,
+                "current": current_text,
+                "captured": value,
+                "changed": changed,
+            }
+        )
+        if changed:
+            updates[field] = value
+
     candidates = {
         "email": captured["emails"][0] if captured["emails"] else None,
         "phone": captured["phones"][0] if captured["phones"] else None,
@@ -1968,6 +1992,9 @@ async def capture_profile_contact(
             if key
             in {
                 "linkedin",
+                "title",
+                "company",
+                "city",
                 "email",
                 "phone",
                 "site",
@@ -1978,6 +2005,22 @@ async def capture_profile_contact(
         }
         if contact_updates:
             _set_lead_contact_info(lead, **contact_updates)
+        company_to_link = updates.get("company") or captured.get("company")
+        if company_to_link and (updates.get("company") or lead.company_id is None):
+            await link_contact_to_company(
+                db,
+                lead,
+                company_to_link,
+                defaults={
+                    "stage": lead.stage,
+                    "owner": lead.owner,
+                    "estimated_value": lead.estimated_value,
+                    "next_action_date": lead.next_action_date,
+                    "next_message": lead.next_message,
+                    "city": captured.get("city"),
+                },
+                validate_owner=False,
+            )
         lead.updated_at = _utcnow()
         await db.flush()
         applied = True

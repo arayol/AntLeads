@@ -662,6 +662,88 @@
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   }
 
+  function extractProfileCity() {
+    const selectors = [
+      '.pv-text-details__left-panel .text-body-small.inline.t-black--light.break-words',
+      '.pv-text-details__left-panel .text-body-small',
+      '[data-view-name="profile-top-card"] .text-body-small',
+      '.pv-top-card--list .text-body-small',
+      'main .text-body-small.inline',
+    ];
+    for (const selector of selectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        if (!isVisible(element)) continue;
+        const value = textOf(element);
+        if (!value || value.length > 120) continue;
+        if (/^(\d+\s+)?(connections?|conexões|seguidores|followers|contatos)/i.test(value)) continue;
+        if (/^(seguir|follow|conectar|connect|mensagem|message)$/i.test(value)) continue;
+        return value;
+      }
+    }
+    return null;
+  }
+
+  function extractProfileTitleCompany() {
+    const headlineSelectors = [
+      '.pv-text-details__left-panel .text-body-medium',
+      '.text-body-medium.break-words',
+      'main .text-body-medium',
+    ];
+    let headline = '';
+    for (const selector of headlineSelectors) {
+      const node = document.querySelector(selector);
+      if (node && isVisible(node)) {
+        headline = textOf(node);
+        if (headline) break;
+      }
+    }
+    let title = null;
+    let company = null;
+    const experienceRoot = document.querySelector(
+      '#experience, section[data-section="experience"], [data-view-name="profile-experience"], .experience-section'
+    );
+    if (experienceRoot) {
+      const items = Array.from(
+        experienceRoot.querySelectorAll('li.artdeco-list__item, li, [class*="experience-item"]')
+      ).filter(isVisible);
+      const datePattern =
+        /^(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez|january|february|march|april|may|june|july|august|september|october|november|december|ene|abr|may|ago|sept|oct|dic|\d{4}|há|hace|presente|current|tempo integral|full-time)/i;
+      for (const item of items) {
+        const bold = item.querySelector('.t-bold, strong');
+        const titleCandidate = bold ? textOf(bold) : null;
+        if (!titleCandidate || titleCandidate.length > 160) continue;
+        let companyCandidate = null;
+        for (const normal of item.querySelectorAll('.t-normal')) {
+          const text = textOf(normal);
+          if (!text || text.length > 120 || datePattern.test(text)) continue;
+          companyCandidate = text.split(/\s+[·|]\s+/)[0].trim();
+          if (companyCandidate) break;
+        }
+        if (titleCandidate && companyCandidate) {
+          title = titleCandidate;
+          company = companyCandidate;
+          break;
+        }
+        if (titleCandidate && !title) title = titleCandidate;
+      }
+    }
+    if (headline) {
+      const parts = headline
+        .split(/\s+(?:·|\||•|—|–)\s+|\s+(?:na|no|em|at)\s+/i)
+        .map((part) => part.trim())
+        .filter(Boolean);
+      if (!title && parts.length) title = parts[0];
+      if (!company && parts.length > 1) company = parts.slice(1).join(' ').trim();
+    }
+    if (company) {
+      company = company.replace(/\s+[·|]\s+.*$/, '').trim() || null;
+    }
+    return {
+      title: title ? title.slice(0, 200) : null,
+      company: company ? company.slice(0, 255) : null,
+    };
+  }
+
   function extractLabeledValue(root, pattern) {
     const labels = Array.from(
       root.querySelectorAll('h2, h3, h4, dt, span, div, p, strong, label')
@@ -914,6 +996,9 @@
         profile_url: profileUrl,
         name: cleanProfileName(textOf(document.querySelector('main h1, h1'))) || null,
         headline: null,
+        title: null,
+        company: null,
+        city: null,
         emails: [],
         phones: [],
         websites: [],
@@ -1001,12 +1086,16 @@
         '.pv-text-details__left-panel .text-body-medium, .text-body-medium.break-words, main .text-body-medium'
       )
     );
+    const identity = extractProfileTitleCompany();
     return {
       ok: true,
       status: 'done',
       profile_url: profileUrl,
       name,
       headline: cleanHeadline || null,
+      title: identity.title,
+      company: identity.company,
+      city: extractProfileCity(),
       connection_degree: degree || null,
       ...contact,
     };

@@ -1561,16 +1561,30 @@ function LeadDrawer({
               />
             </div>
             <div>
-              <label htmlFor="d-company">{t('Company')}</label>
+              <label htmlFor="d-company" className="lf-label-row">
+                {t('Company')}
+                <span
+                  className="lf-help"
+                  tabIndex={0}
+                  role="note"
+                  aria-label={t(
+                    'Changing the company relinks this contact; previous touches remain with the old company.'
+                  )}
+                >
+                  ?
+                  <span className="lf-help-tip" role="tooltip">
+                    {t(
+                      'Changing the company relinks this contact; previous touches remain with the old company.'
+                    )}
+                  </span>
+                </span>
+              </label>
               <input
                 id="d-company"
                 value={companyName}
                 maxLength={255}
                 onChange={(event) => setCompanyName(event.target.value)}
               />
-              <div className="lf-hint">
-                {t('Changing the company relinks this contact; previous touches remain with the old company.')}
-              </div>
             </div>
             <div>
               <label htmlFor="d-email">{t('Email')}</label>

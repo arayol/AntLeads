@@ -1000,6 +1000,68 @@
   font-size: 12px;
 }
 
+.lf-label-row {
+  display: flex !important;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.lf-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--lf-line);
+  border-radius: 50%;
+  color: var(--lf-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: help;
+  flex: 0 0 auto;
+}
+
+.lf-help:hover,
+.lf-help:focus,
+.lf-help:focus-visible {
+  border-color: var(--lf-accent);
+  color: var(--lf-fg);
+  outline: none;
+}
+
+.lf-help-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  transform: translateX(-50%);
+  width: 230px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--lf-fg);
+  color: var(--lf-bg);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  box-shadow: var(--shadow-lg);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 5;
+}
+
+.lf-help:hover .lf-help-tip,
+.lf-help:focus .lf-help-tip,
+.lf-help:focus-visible .lf-help-tip {
+  opacity: 1;
+  visibility: visible;
+}
+
 .lf-comp-variants {
   display: flex;
   flex-wrap: wrap;

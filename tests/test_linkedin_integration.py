@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from apps.api.database import Base, get_db
 from apps.api.main import app
 from apps.api.models import (
+    CompanyORM,
     LeadORM,
     LinkedInActionORM,
     LinkedInConversationORM,
@@ -822,6 +823,38 @@ async def test_profile_contact_can_target_lead_by_id_for_manual_refresh(db):
     assert lead.contact_info["linkedin"] == "https://www.linkedin.com/in/novo-perfil"
     assert lead.contact_info["email"] == "direto@example.com"
     assert lead.contact_info["phone"] == "+55 11 90000-3333"
+
+
+@pytest.mark.asyncio
+async def test_profile_contact_updates_title_company_and_relinks_company(db):
+    user = await _user(db)
+    lead = await _lead(db, url="https://www.linkedin.com/in/relink", degree="1st", name="Relink")
+    assert lead.company_id is None
+    result = await service.capture_profile_contact(
+        db,
+        user,
+        LinkedInProfileContactRequest(
+            profile_url="https://www.linkedin.com/in/relink",
+            lead_id=lead.id,
+            name="Relink",
+            title="Diretora Comercial",
+            company="Empresa Nova",
+            city="São Paulo, SP",
+            emails=["relink@example.com"],
+            apply=True,
+            only_missing=False,
+        ),
+    )
+    assert result["matched"] is True
+    assert set(result["updated_fields"]) == {"title", "company", "city", "email"}
+    assert lead.contact_info["title"] == "Diretora Comercial"
+    assert lead.contact_info["company"] == "Empresa Nova"
+    assert lead.contact_info["city"] == "São Paulo, SP"
+    assert lead.company_id is not None
+    company = await db.get(CompanyORM, lead.company_id)
+    assert company is not None
+    assert company.name == "Empresa Nova"
+    assert company.city == "São Paulo, SP"
 
 
 async def _find_lead(session, url):
