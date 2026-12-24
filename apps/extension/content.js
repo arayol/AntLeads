@@ -677,26 +677,71 @@
         }
       }
     }
-    const modalText = modal.innerText || '';
+    const modalText = `${modal.innerText || ''}\n${modal.textContent || ''}`;
     const emailMatches = modalText.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
     for (const email of emailMatches) emails.add(email.trim());
     const phoneLinkTexts = Array.from(modal.querySelectorAll('a[href^="tel:"]')).map(
       (anchor) => textOf(anchor)
     );
     for (const phone of phoneLinkTexts) if (phone) phones.add(phone);
+    for (const element of modal.querySelectorAll('input, textarea, [aria-label], [title], [data-email], [data-phone]')) {
+      const values = [
+        element.value || '',
+        element.getAttribute('value') || '',
+        element.getAttribute('aria-label') || '',
+        element.getAttribute('title') || '',
+        element.getAttribute('data-email') || '',
+        element.getAttribute('data-phone') || '',
+      ];
+      for (const raw of values) {
+        const value = String(raw || '').trim();
+        if (!value) continue;
+        const foundEmails = value.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi) || [];
+        for (const email of foundEmails) emails.add(email.trim());
+        if (/^\+?[\d\s().-]{8,}$/.test(value)) {
+          const phoneMatch = value.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
+          if (phoneMatch) phones.add(phoneMatch[0].trim());
+        }
+      }
+    }
     if (!phones.size) {
-      const phoneLabel = Array.from(
-        modal.querySelectorAll('h2, h3, h4, dt, span, div')
-      ).find(
-        (element) =>
-          /^(telefone|phone|celular|mobile)$/i.test(textOf(element)) &&
-          element.children.length === 0
-      );
-      const container = phoneLabel?.parentElement;
-      if (container) {
-        const value = textOf(container).replace(/^(telefone|phone|celular|mobile)\s*:?\s*/i, '');
-        const match = value.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
-        if (match) phones.add(match[0].trim());
+      const phoneLabelPattern = /^(telefone|phone|celular|mobile)$/i;
+      const candidates = Array.from(
+        modal.querySelectorAll('h2, h3, h4, dt, span, div, p, strong, label')
+      ).filter((element) => isVisible(element) && phoneLabelPattern.test(textOf(element)));
+      for (const phoneLabel of candidates) {
+        const containers = [
+          phoneLabel.parentElement,
+          phoneLabel.parentElement?.parentElement,
+          phoneLabel.nextElementSibling,
+        ].filter(Boolean);
+        for (const container of containers) {
+          const value = textOf(container).replace(
+            /^(telefone|phone|celular|mobile)\s*:?\s*/i,
+            ''
+          );
+          const match = value.match(/(?:\+?\d[\d\s().-]{7,}\d)/);
+          if (match) {
+            phones.add(match[0].trim());
+            break;
+          }
+        }
+        if (phones.size) break;
+      }
+    }
+    if (!emails.size) {
+      const emailLabelPattern = /^(e-mail|email|correio eletrônico)$/i;
+      const labels = Array.from(
+        modal.querySelectorAll('h2, h3, h4, dt, span, div, p, strong, label')
+      ).filter((element) => isVisible(element) && emailLabelPattern.test(textOf(element)));
+      for (const emailLabel of labels) {
+        const container = emailLabel.parentElement;
+        if (!container) continue;
+        const found = textOf(container).match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+        if (found) {
+          emails.add(found[0].trim());
+          break;
+        }
       }
     }
 
@@ -806,6 +851,15 @@
     }
     await sleep(450);
     const contact = extractContactInfo(modal);
+    if (!contact.emails.length || !contact.phones.length) {
+      const extra = extractContactInfo(document.body);
+      if (!contact.emails.length && extra.emails.length) {
+        contact.emails = extra.emails;
+      }
+      if (!contact.phones.length && extra.phones.length) {
+        contact.phones = extra.phones;
+      }
+    }
     if (openedByUs) await closeContactInfoModal(modal);
     const name = cleanProfileName(textOf(document.querySelector('main h1, h1'))) || null;
     const cleanHeadline = textOf(

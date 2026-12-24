@@ -148,18 +148,21 @@ export default function LeadsPage() {
       return response as LeadsResponse
     },
     enabled: scope === 'people',
+    refetchOnWindowFocus: true,
   })
 
   const { data: companyData, isLoading: companyLoading } = useQuery<AllLeadsResponse>({
     queryKey: ['leads', 'all-pages'],
     queryFn: fetchAllLeadsPages,
     enabled: scope === 'companies',
+    refetchOnWindowFocus: true,
   })
 
   const { data: companiesData } = useQuery<CompanyListResponse>({
     queryKey: ['companies'],
     queryFn: companiesApi.list,
     enabled: scope === 'companies',
+    refetchOnWindowFocus: true,
   })
   const persistedCompanies = useMemo(
     () => new Map((companiesData?.companies ?? []).map((item) => [item.id, item])),
