@@ -32,6 +32,19 @@
   const ADD_NOTE_PATTERNS = [/add a note/i, /adicionar nota/i, /incluir nota/i];
   const SEND_WITHOUT_NOTE_PATTERNS = [/send without a note/i, /enviar sem nota/i];
   const PENDING_PATTERNS = [/\bpending\b/i, /\bpendente\b/i];
+  const THREAD_HISTORY_MAX_ROUNDS = 20;
+  const THREAD_HISTORY_MAX_MESSAGES = 300;
+  const THREAD_HISTORY_TIMEOUT_MS = 40000;
+  const THREAD_HISTORY_WAIT_MS = 2200;
+  const LOAD_OLDER_MESSAGE_PATTERNS = [
+    /carregar mensagens anteriores/i,
+    /ver mensagens anteriores/i,
+    /mensagens anteriores/i,
+    /load earlier messages/i,
+    /load previous messages/i,
+    /earlier messages/i,
+    /previous messages/i,
+  ];
 
   let lastHref = '';
   let parseScheduled = false;
@@ -238,7 +251,7 @@
     return 'inbound';
   }
 
-  function parseThread() {
+  function threadContext() {
     const headerRoot = findHeaderRoot();
     const header = headerRoot || document;
     const link = findHeaderProfileLink();
@@ -255,6 +268,20 @@
     const selfName = getSelfName();
     const list = document.querySelector('.msg-s-message-list') || header;
     const listRect = list?.getBoundingClientRect() || null;
+    const threadId = getThreadId();
+    return {
+      headerRoot,
+      header,
+      participantName,
+      participantUrl,
+      degree,
+      selfName,
+      listRect,
+      threadId,
+    };
+  }
+
+  function extractThreadMessages(context) {
     const items = messageItems();
     const messages = [];
     for (const item of items) {
@@ -266,29 +293,166 @@
       const sentAt = parseTime(timeElement);
       messages.push({
         external_id: messageExternalId(item),
-        direction: inferDirection(item, sender, participantName, selfName, listRect),
+        direction: inferDirection(
+          item,
+          sender,
+          context.participantName,
+          context.selfName,
+          context.listRect
+        ),
         sender_name: sender || null,
         sender_linkedin_url: null,
         text,
         sent_at: sentAt,
       });
     }
+    return messages;
+  }
+
+  function threadMessageKey(message) {
+    if (message.external_id) return `id:${message.external_id}`;
+    return [
+      'fp',
+      message.direction || '',
+      message.sent_at || '',
+      message.sender_name || '',
+      message.text || '',
+    ].join('|');
+  }
+
+  function buildThreadPayload(context, messages) {
     const latest = messages
       .map((message) => message.sent_at)
       .filter(Boolean)
       .sort()
       .pop();
-    const threadId = getThreadId();
     return {
-      thread_key: threadId ? `thread:${threadId}` : null,
-      thread_url: threadId ? `https://www.linkedin.com/messaging/thread/${threadId}/` : window.location.href,
-      participant_name: participantName,
-      participant_linkedin_url: participantUrl,
-      connection_degree: degree,
+      thread_key: context.threadId ? `thread:${context.threadId}` : null,
+      thread_url: context.threadId
+        ? `https://www.linkedin.com/messaging/thread/${context.threadId}/`
+        : window.location.href,
+      participant_name: context.participantName,
+      participant_linkedin_url: context.participantUrl,
+      connection_degree: context.degree,
       unread_count: null,
       last_message_at: latest || null,
       messages,
     };
+  }
+
+  function parseThread() {
+    const context = threadContext();
+    return buildThreadPayload(context, extractThreadMessages(context));
+  }
+
+  function isScrollableMessageContainer(element) {
+    if (!element) return false;
+    const style = window.getComputedStyle(element);
+    if (!/(auto|scroll|overlay)/i.test(`${style.overflowY} ${style.overflow}`)) return false;
+    return element.scrollHeight > element.clientHeight + 4;
+  }
+
+  function findMessageScrollContainer() {
+    const explicitSelectors = [
+      '.msg-s-message-list-container',
+      '.msg-s-message-list',
+      '.msg-overlay-conversation-bubble .msg-s-message-list-container',
+      '.msg-overlay-conversation-bubble .msg-s-message-list',
+    ];
+    for (const selector of explicitSelectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        if (!isVisible(element)) continue;
+        if (element.scrollHeight > element.clientHeight + 4) return element;
+      }
+    }
+    const firstItem = messageItems()[0];
+    let node = firstItem?.parentElement;
+    while (node && node !== document.body) {
+      if (isScrollableMessageContainer(node)) return node;
+      node = node.parentElement;
+    }
+    return null;
+  }
+
+  function findLoadOlderMessagesButton() {
+    return findButton(LOAD_OLDER_MESSAGE_PATTERNS, document);
+  }
+
+  async function parseThreadWithHistory() {
+    const context = threadContext();
+    const startedAt = Date.now();
+    const allMessages = new Map();
+    const addMessages = (messages) => {
+      for (const message of messages) {
+        const key = threadMessageKey(message);
+        if (!allMessages.has(key)) allMessages.set(key, message);
+      }
+    };
+    await waitFor(() => messageItems().length > 0, 5000);
+    addMessages(extractThreadMessages(context));
+
+    let rounds = 0;
+    while (
+      rounds < THREAD_HISTORY_MAX_ROUNDS &&
+      allMessages.size < THREAD_HISTORY_MAX_MESSAGES &&
+      Date.now() - startedAt < THREAD_HISTORY_TIMEOUT_MS
+    ) {
+      const beforeMessages = extractThreadMessages(context);
+      const beforeFirst = beforeMessages[0] ? threadMessageKey(beforeMessages[0]) : null;
+      const beforeLast = beforeMessages.length
+        ? threadMessageKey(beforeMessages[beforeMessages.length - 1])
+        : null;
+      const beforeCount = beforeMessages.length;
+      const loadMore = findLoadOlderMessagesButton();
+      const container = findMessageScrollContainer();
+      if (!loadMore && !container) break;
+      const beforeHeight = container?.scrollHeight || 0;
+      if (loadMore) {
+        loadMore.click();
+      } else if (container) {
+        container.scrollTop = 0;
+        container.dispatchEvent(new Event('scroll', { bubbles: true }));
+      }
+
+      const waitStarted = Date.now();
+      let changed = false;
+      while (
+        Date.now() - waitStarted < THREAD_HISTORY_WAIT_MS &&
+        Date.now() - startedAt < THREAD_HISTORY_TIMEOUT_MS
+      ) {
+        await sleep(250);
+        const nowMessages = extractThreadMessages(context);
+        addMessages(nowMessages);
+        const nowFirst = nowMessages[0] ? threadMessageKey(nowMessages[0]) : null;
+        const nowLast = nowMessages.length
+          ? threadMessageKey(nowMessages[nowMessages.length - 1])
+          : null;
+        const heightChanged = Boolean(
+          container && container.scrollHeight > beforeHeight + 20
+        );
+        const buttonChanged = Boolean(findLoadOlderMessagesButton()) !== Boolean(loadMore);
+        if (
+          nowMessages.length > beforeCount ||
+          nowFirst !== beforeFirst ||
+          nowLast !== beforeLast ||
+          heightChanged ||
+          buttonChanged
+        ) {
+          changed = true;
+          break;
+        }
+      }
+      rounds += 1;
+      if (!changed) break;
+      await sleep(300);
+    }
+
+    addMessages(extractThreadMessages(context));
+    const messages = Array.from(allMessages.values());
+    if (messages.length && messages.every((message) => message.sent_at)) {
+      messages.sort((left, right) => String(left.sent_at).localeCompare(String(right.sent_at)));
+    }
+    return buildThreadPayload(context, messages);
   }
 
   function findButton(patterns, root = document) {
@@ -1426,8 +1590,12 @@
       return;
     }
     if (message.type === 'SYNC_CURRENT_THREAD') {
-      respond(parseThread());
-      return;
+      parseThreadWithHistory()
+        .then(respond)
+        .catch((error) =>
+          respond({ ok: false, status: 'failed', detail: String(error?.message || error) })
+        );
+      return true;
     }
     if (message.type === 'EXTRACT_THREAD_LINKS') {
       respond(extractThreadLinks(message.max || 25));

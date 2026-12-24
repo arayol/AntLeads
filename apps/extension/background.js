@@ -476,7 +476,7 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   for (const link of links) {
     try {
       await navigateAndWait(tabId, link);
-      const payload = await sendToTab(tabId, { type: 'SYNC_CURRENT_THREAD' }, 15000);
+      const payload = await sendToTab(tabId, { type: 'SYNC_CURRENT_THREAD' }, 60000);
       if (payload && (payload.messages?.length || payload.participant_name)) {
         const result = await apiRequest('/linkedin/sync/conversations', {
           method: 'POST',
