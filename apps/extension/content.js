@@ -658,6 +658,78 @@
     );
   }
 
+  function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function extractLabeledValue(root, pattern) {
+    const labels = Array.from(
+      root.querySelectorAll('h2, h3, h4, dt, span, div, p, strong, label')
+    ).filter((element) => {
+      const text = textOf(element);
+      return text && text.length <= 60 && pattern.test(text) && isVisible(element);
+    });
+    const ignored = /^(dados de contato|contact info|informações de contato)$/i;
+    for (const label of labels) {
+      const labelText = textOf(label);
+      if (!labelText || ignored.test(labelText)) continue;
+      const containers = [
+        label.nextElementSibling,
+        label.parentElement,
+        label.parentElement?.parentElement,
+      ].filter(Boolean);
+      for (const container of containers) {
+        if (container === label) continue;
+        let value = textOf(container);
+        if (!value || value === labelText) continue;
+        value = value
+          .replace(new RegExp('^' + escapeRegExp(labelText) + '\\s*:?\\s*', 'i'), '')
+          .trim();
+        if (
+          value &&
+          value.length <= 120 &&
+          value !== labelText &&
+          !pattern.test(value) &&
+          !/^(dados de contato|contact info)$/i.test(value)
+        ) {
+          return value;
+        }
+      }
+    }
+    return null;
+  }
+
+  function parseLinkedInDate(raw) {
+    if (!raw) return null;
+    const months = {
+      jan: 1, feb: 2, fev: 2, mar: 3, apr: 4, abr: 4, may: 5, mai: 5,
+      jun: 6, jul: 7, aug: 8, ago: 8, sep: 9, sept: 9, set: 9,
+      oct: 10, out: 10, nov: 11, dec: 12, dez: 12, dic: 12, ene: 1,
+    };
+    const normalized = String(raw)
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    let day;
+    let monthName;
+    let year;
+    let match = normalized.match(/(\d{1,2})\s+(?:de\s+)?([a-z]+)\.?\s+(?:de\s+)?(\d{4})/);
+    if (match) {
+      day = Number(match[1]);
+      monthName = match[2];
+      year = Number(match[3]);
+    } else {
+      match = normalized.match(/([a-z]+)\.?\s+(\d{1,2}),?\s+(\d{4})/);
+      if (!match) return null;
+      monthName = match[1];
+      day = Number(match[2]);
+      year = Number(match[3]);
+    }
+    const month = months[monthName] || months[monthName.slice(0, 3)];
+    if (!month || !day || !year) return null;
+    return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  }
+
   function extractContactInfo(modal) {
     const emails = new Set();
     const phones = new Set();
@@ -778,11 +850,26 @@
         }
       }
     }
+    const aniversarioRaw = extractLabeledValue(
+      modal,
+      /^(aniversário|aniversario|birthday|cumpleaños)$/i
+    );
+    const connectedRaw = extractLabeledValue(
+      modal,
+      /^(conexão desde|conexao desde|connected|conectado em|conexión desde|conexion desde)$/i
+    );
+    const aniversario = aniversarioRaw ? aniversarioRaw.replace(/[.;]+$/, '').trim() : null;
+    const linkedin_connected_at = connectedRaw
+      ? parseLinkedInDate(connectedRaw) || connectedRaw
+      : null;
     return {
       emails: Array.from(emails),
       phones: Array.from(phones),
       websites: Array.from(websites),
       address,
+      aniversario,
+      linkedin_connected_at,
+      connected_raw: connectedRaw,
     };
   }
 
@@ -831,6 +918,8 @@
         phones: [],
         websites: [],
         address: null,
+        aniversario: null,
+        linkedin_connected_at: null,
         detail: `Perfil de ${degreeLabel} grau; captura ignorada (somente 1º grau).`,
       };
     }
@@ -885,13 +974,24 @@
     }
     await sleep(450);
     const contact = extractContactInfo(modal);
-    if (!contact.emails.length || !contact.phones.length) {
+    if (
+      !contact.emails.length ||
+      !contact.phones.length ||
+      !contact.aniversario ||
+      !contact.linkedin_connected_at
+    ) {
       const extra = extractContactInfo(document.body);
       if (!contact.emails.length && extra.emails.length) {
         contact.emails = extra.emails;
       }
       if (!contact.phones.length && extra.phones.length) {
         contact.phones = extra.phones;
+      }
+      if (!contact.aniversario && extra.aniversario) {
+        contact.aniversario = extra.aniversario;
+      }
+      if (!contact.linkedin_connected_at && extra.linkedin_connected_at) {
+        contact.linkedin_connected_at = extra.linkedin_connected_at;
       }
     }
     if (openedByUs) await closeContactInfoModal(modal);

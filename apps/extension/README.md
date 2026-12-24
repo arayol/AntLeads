@@ -18,7 +18,8 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
 - **Capturar busca**: leia a aba ativa de busca de pessoas do LinkedIn e envia os perfis
   para a aba “Novos leads” do uPlay Leads.
 - **Capturar dados do perfil**: com um perfil do LinkedIn aberto na aba ativa, lê a janela
-  “Dados de contato” e envia e-mail, telefone, sites e endereço visíveis para o uPlay Leads.
+  “Dados de contato” e envia e-mail, telefone, sites, endereço, aniversário e data de
+  conexão visíveis para o uPlay Leads.
   A gravação exige confirmação do popup (“Aplicar ao lead”).
 - **Capturar em lote (e-mail/telefone)**: busca até 25 leads com URL do LinkedIn e sem
   e-mail e/ou telefone, abre cada perfil na página `/overlay/contact-info/` em segundo

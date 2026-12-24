@@ -446,6 +446,8 @@ async function captureProfileContact() {
     phones: captured.phones || [],
     websites: captured.websites || [],
     address: captured.address || null,
+    aniversario: captured.aniversario || null,
+    linkedin_connected_at: captured.linkedin_connected_at || null,
     connection_degree: captured.connection_degree || null,
   };
   const result = await apiRequest('/linkedin/profile/contact', {
@@ -535,6 +537,8 @@ async function runContactBatch(maxProfiles = 25) {
             phones: captured.phones || [],
             websites: captured.websites || [],
             address: captured.address || null,
+            aniversario: captured.aniversario || null,
+            linkedin_connected_at: captured.linkedin_connected_at || null,
             connection_degree: captured.connection_degree || null,
             apply: true,
             only_missing: true,

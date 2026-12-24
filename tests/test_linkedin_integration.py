@@ -615,6 +615,8 @@ async def test_profile_contact_preview_and_apply(db):
         phones=["+55 11 99999-0000"],
         websites=["https://ana.example.com"],
         address="Av. Paulista, 1000 - São Paulo",
+        aniversario="27 de setembro",
+        linkedin_connected_at="2026-09-19",
     )
     preview = await service.capture_profile_contact(db, user, payload)
     assert preview["matched"] is True
@@ -622,7 +624,15 @@ async def test_profile_contact_preview_and_apply(db):
     assert preview["applied"] is False
     assert preview["updated_fields"] == []
     fields = {field["field"]: field for field in preview["fields"]}
-    assert set(fields) == {"linkedin", "email", "phone", "site", "address"}
+    assert set(fields) == {
+        "linkedin",
+        "email",
+        "phone",
+        "site",
+        "address",
+        "aniversario",
+        "linkedin_connected_at",
+    }
     assert fields["linkedin"]["captured"] == PROFILE_URL
     assert fields["linkedin"]["current"] == f"{PROFILE_URL}/"
     assert fields["email"]["captured"] == "ana@example.com"
@@ -640,9 +650,13 @@ async def test_profile_contact_preview_and_apply(db):
         "phone",
         "site",
         "address",
+        "aniversario",
+        "linkedin_connected_at",
     }
     assert lead.contact_info["linkedin"] == PROFILE_URL
     assert lead.contact_info["email"] == "ana@example.com"
+    assert lead.contact_info["aniversario"] == "27 de setembro"
+    assert lead.contact_info["linkedin_connected_at"] == "2026-09-19"
     assert lead.contact_info["phone"] == "+55 11 99999-0000"
     assert lead.contact_info["site"] == "https://ana.example.com"
     assert lead.contact_info["address"] == "Av. Paulista, 1000 - São Paulo"

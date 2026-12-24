@@ -162,6 +162,8 @@ class LinkedInProfileContactRequest(BaseModel):
     phones: list[str] = Field(default_factory=list, max_length=20)
     websites: list[str] = Field(default_factory=list, max_length=20)
     address: str | None = Field(default=None, max_length=500)
+    aniversario: str | None = Field(default=None, max_length=80)
+    linkedin_connected_at: str | None = Field(default=None, max_length=40)
     connection_degree: str | None = Field(default=None, max_length=30)
     apply: bool = False
     only_missing: bool = False

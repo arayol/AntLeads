@@ -1712,6 +1712,8 @@ CONTACT_FIELDS = (
     ("phone", "Telefone"),
     ("site", "Site"),
     ("address", "Endereço"),
+    ("aniversario", "Aniversário"),
+    ("linkedin_connected_at", "Conexão desde"),
 )
 _PRESENCE_SUFFIX_RE = re.compile(
     r"\s+(?:o status está (?:on-line|online|ativo|ausente|offline)|"
@@ -1835,6 +1837,8 @@ async def capture_profile_contact(
         "phones": _clean_contact_values(payload.phones, max_length=80),
         "websites": _clean_contact_values(payload.websites, max_length=500),
         "address": " ".join((payload.address or "").strip().split())[:500] or None,
+        "aniversario": " ".join((payload.aniversario or "").strip().split())[:80] or None,
+        "linkedin_connected_at": " ".join((payload.linkedin_connected_at or "").strip().split())[:40] or None,
     }
     if lead is None:
         return {
@@ -1852,6 +1856,7 @@ async def capture_profile_contact(
             ),
         }
 
+    info = dict(lead.contact_info or {})
     normalized_degree = normalize_connection_degree(payload.connection_degree)
     if normalized_degree and normalized_degree != DEGREE_FIRST:
         if payload.apply:
@@ -1870,10 +1875,9 @@ async def capture_profile_contact(
             "updated_fields": ["linkedin_degree"] if payload.apply else [],
             "detail": f"Perfil de {degree_label} grau; captura ignorada (somente 1º grau).",
         }
-    if normalized_degree == DEGREE_FIRST:
+    if normalized_degree == DEGREE_FIRST and payload.apply:
         await _apply_degree(db, lead=lead, conversation=None, degree=normalized_degree, now=_utcnow())
 
-    info = lead.contact_info or {}
     fields: list[dict] = []
     updates: dict[str, str] = {}
     name_changed = bool(captured_name and (lead.name or "").strip() != captured_name)
@@ -1908,6 +1912,8 @@ async def capture_profile_contact(
         "phone": captured["phones"][0] if captured["phones"] else None,
         "site": captured["websites"][0] if captured["websites"] else None,
         "address": captured["address"],
+        "aniversario": captured["aniversario"],
+        "linkedin_connected_at": captured["linkedin_connected_at"],
     }
     for field, label in CONTACT_FIELDS:
         value = candidates.get(field)
@@ -1943,7 +1949,16 @@ async def capture_profile_contact(
         contact_updates = {
             key: value
             for key, value in updates.items()
-            if key in {"linkedin", "email", "phone", "site", "address"}
+            if key
+            in {
+                "linkedin",
+                "email",
+                "phone",
+                "site",
+                "address",
+                "aniversario",
+                "linkedin_connected_at",
+            }
         }
         if contact_updates:
             _set_lead_contact_info(lead, **contact_updates)
