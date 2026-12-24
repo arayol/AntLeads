@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Eye, EyeOff } from 'lucide-react'
+import { ChevronDown, ChevronUp, Eye, EyeOff, RefreshCw } from 'lucide-react'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
   authApi,
@@ -37,6 +37,7 @@ import {
   type SortKey,
 } from '../data/leads'
 import type { CompanyListResponse, CompanySummary, InteractionType, Lead, User } from '../types'
+import { captureLeadContactFromLinkedIn } from '../services/linkedinBridge'
 import '../leads.css'
 
 interface LeadsResponse {
@@ -191,6 +192,15 @@ export default function LeadsPage() {
     setLeads((current) => current.map((lead) => (lead.id === id ? updated : lead)))
     queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
     return updated
+  }
+
+  const refreshLead = async (id: string): Promise<Lead> => {
+    const fresh = (await leadsApi.getById(id)) as Lead
+    setLeads((current) => current.map((lead) => (lead.id === id ? fresh : lead)))
+    queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
+    queryClient.invalidateQueries({ queryKey: ['companies'] })
+    queryClient.invalidateQueries({ queryKey: ['funnel'] })
+    return fresh
   }
 
   const moveLead = async (leadId: string, stage: string) => {
@@ -847,6 +857,7 @@ export default function LeadsPage() {
           onClose={() => setOpenId(null)}
           onSave={saveLead}
           onDelete={deleteLead}
+          onRefreshLead={refreshLead}
           onChangeStage={changeStage}
           onAddInteraction={addInteraction}
           notify={notify}
@@ -1211,6 +1222,7 @@ function LeadDrawer({
   onClose,
   onSave,
   onDelete,
+  onRefreshLead,
   onChangeStage,
   onAddInteraction,
   notify,
@@ -1221,6 +1233,7 @@ function LeadDrawer({
   onClose: () => void
   onSave: (id: string, updates: Partial<Lead>) => Promise<void>
   onDelete: (id: string) => Promise<void>
+  onRefreshLead: (id: string) => Promise<Lead>
   onChangeStage: (lead: Lead, stage: string) => Promise<void>
   onAddInteraction: (
     id: string,
@@ -1260,6 +1273,7 @@ function LeadDrawer({
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [savingInteraction, setSavingInteraction] = useState(false)
 
   useFocusTrap(true, drawerRef, closeButtonRef, onClose)
@@ -1316,6 +1330,53 @@ function LeadDrawer({
       notify(t('Could not update lead'))
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleRefreshFromLinkedIn = async () => {
+    const profileUrl = normalizeLinkedInUrl(linkedin)
+    if (!profileUrl || !/linkedin\.com\/in\//i.test(profileUrl)) {
+      notify(t('Enter the LinkedIn profile URL first.'))
+      return
+    }
+    setRefreshing(true)
+    try {
+      const result = await captureLeadContactFromLinkedIn({
+        leadId: lead.id,
+        profileUrl,
+        leadName: leadName.trim(),
+      })
+      if (!result.matched) {
+        throw new Error(result.detail || t('Could not refresh lead from LinkedIn'))
+      }
+      if (result.skipped) {
+        notify(result.detail || t('Profile is not a 1st-degree connection; capture skipped.'))
+        await onRefreshLead(lead.id)
+        return
+      }
+      const fresh = await onRefreshLead(lead.id)
+      const info = fresh.contact_info ?? {}
+      setLeadName(fresh.name ?? '')
+      setJobTitle(info.title ?? '')
+      setCompanyName(info.company ?? '')
+      setEmail(info.email ?? '')
+      setPhone(info.phone ?? '')
+      setSector(info.sector ?? '')
+      setCity(info.city ?? '')
+      setLinkedin(info.linkedin ?? '')
+      setSite(info.site ?? info.website ?? '')
+      setAniversario(info.aniversario ?? '')
+      setEmailError('')
+      const updated = (result.updated_fields || []).filter(Boolean)
+      notify(
+        updated.length
+          ? t('Lead refreshed from LinkedIn ({{fields}})', { fields: updated.join(', ') })
+          : t('Lead refreshed from LinkedIn')
+      )
+    } catch (error) {
+      notify(error instanceof Error ? error.message : t('Could not refresh lead from LinkedIn'))
+    } finally {
+      setRefreshing(false)
     }
   }
 
@@ -1467,7 +1528,19 @@ function LeadDrawer({
         </div>
 
         <div className="lf-section">
-          <h3>{t('Contact')}</h3>
+          <div className="lf-section-head">
+            <h3>{t('Contact')}</h3>
+            <button
+              type="button"
+              className="lf-btn"
+              onClick={() => void handleRefreshFromLinkedIn()}
+              disabled={refreshing || !linkedin.trim()}
+              title={t('Refresh from LinkedIn')}
+            >
+              <RefreshCw size={14} aria-hidden="true" />
+              {refreshing ? t('Refreshing...') : t('Refresh from LinkedIn')}
+            </button>
+          </div>
           <div className="lf-grid2">
             <div style={{ gridColumn: '1 / -1' }}>
               <label htmlFor="d-name">{t('Name')}</label>

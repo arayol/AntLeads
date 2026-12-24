@@ -789,6 +789,41 @@ async def test_non_first_degree_profile_is_skipped_and_removed_from_targets(db):
     assert after["total"] == 0
 
 
+@pytest.mark.asyncio
+async def test_profile_contact_can_target_lead_by_id_for_manual_refresh(db):
+    user = await _user(db)
+    lead = await _lead(db, url="https://www.linkedin.com/in/old-url", degree="1st", name="Lead Direto")
+    result = await service.capture_profile_contact(
+        db,
+        user,
+        LinkedInProfileContactRequest(
+            profile_url="https://www.linkedin.com/in/novo-perfil",
+            lead_id=lead.id,
+            name="Lead Direto",
+            emails=["direto@example.com"],
+            phones=["+55 11 90000-3333"],
+            aniversario="27 de setembro",
+            linkedin_connected_at="2026-09-19",
+            connection_degree="1st",
+            apply=True,
+            only_missing=False,
+        ),
+    )
+    assert result["matched"] is True
+    assert result["lead_id"] == str(lead.id)
+    assert result["applied"] is True
+    assert set(result["updated_fields"]) == {
+        "linkedin",
+        "email",
+        "phone",
+        "aniversario",
+        "linkedin_connected_at",
+    }
+    assert lead.contact_info["linkedin"] == "https://www.linkedin.com/in/novo-perfil"
+    assert lead.contact_info["email"] == "direto@example.com"
+    assert lead.contact_info["phone"] == "+55 11 90000-3333"
+
+
 async def _find_lead(session, url):
     from sqlalchemy import select
 

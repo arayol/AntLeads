@@ -1,14 +1,15 @@
 {
   "manifest_version": 3,
   "name": "uPlay Leads LinkedIn Bridge",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Conecta o LinkedIn já logado no seu navegador ao uPlay Leads: sincroniza conversas, atualiza o pipeline e executa mensagens/convites aprovados.",
   "permissions": ["storage", "alarms", "tabs"],
   "host_permissions": [
     "https://www.linkedin.com/*",
     "https://lead.uplay.com.br/*",
     "http://localhost:8000/*",
-    "http://127.0.0.1:8000/*"
+    "http://127.0.0.1:8000/*",
+    "http://localhost:5173/*"
   ],
   "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
@@ -29,6 +30,16 @@
         "https://www.linkedin.com/sales/*"
       ],
       "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://lead.uplay.com.br/*",
+        "http://localhost:8000/*",
+        "http://127.0.0.1:8000/*",
+        "http://localhost:5173/*"
+      ],
+      "js": ["dashboard-bridge.js"],
       "run_at": "document_idle"
     }
   ]

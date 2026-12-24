@@ -1809,12 +1809,11 @@ async def capture_profile_contact(
     """Preview (or apply after approval) contact fields captured from a LinkedIn profile."""
     profile_url = canonical_linkedin_profile_url(payload.profile_url) or payload.profile_url
     captured_name = _clean_profile_name(payload.name)
-    lead = await _find_lead_by_linkedin(db, profile_url)
     match_method = "linkedin"
-    if lead is None and captured_name:
-        lead, ambiguous = await _find_lead_by_name(db, captured_name)
-        match_method = "name"
-        if ambiguous:
+    if payload.lead_id is not None:
+        lead = await db.get(LeadORM, payload.lead_id)
+        match_method = "lead_id"
+        if lead is None:
             return {
                 "matched": False,
                 "lead_id": None,
@@ -1824,11 +1823,28 @@ async def capture_profile_contact(
                 "captured": {"profile_url": profile_url, "name": captured_name},
                 "applied": False,
                 "updated_fields": [],
-                "detail": (
-                    "Mais de um lead tem este nome; ajuste a URL do LinkedIn do lead "
-                    "ou capture por um perfil com URL correspondente."
-                ),
+                "detail": "Lead informado não foi encontrado.",
             }
+    else:
+        lead = await _find_lead_by_linkedin(db, profile_url)
+        if lead is None and captured_name:
+            lead, ambiguous = await _find_lead_by_name(db, captured_name)
+            match_method = "name"
+            if ambiguous:
+                return {
+                    "matched": False,
+                    "lead_id": None,
+                    "lead_name": None,
+                    "profile_url": profile_url,
+                    "fields": [],
+                    "captured": {"profile_url": profile_url, "name": captured_name},
+                    "applied": False,
+                    "updated_fields": [],
+                    "detail": (
+                        "Mais de um lead tem este nome; ajuste a URL do LinkedIn do lead "
+                        "ou capture por um perfil com URL correspondente."
+                    ),
+                }
     captured = {
         "profile_url": profile_url,
         "name": captured_name,

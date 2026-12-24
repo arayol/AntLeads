@@ -419,6 +419,59 @@ async function captureSearchResults() {
   return result;
 }
 
+async function captureContactInfoFromTab(tabId, profileUrl) {
+  const cleanProfileUrl = String(profileUrl || '').trim().replace(/\/+$/, '');
+  if (!cleanProfileUrl || !cleanProfileUrl.includes('linkedin.com/in/')) {
+    throw new Error('Perfil sem URL válida do LinkedIn.');
+  }
+  await navigateAndWait(tabId, cleanProfileUrl);
+  let captured;
+  try {
+    captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
+  } catch (error) {
+    const overlayUrl = `${cleanProfileUrl}/overlay/contact-info/`;
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab || !samePath(tab.url || '', overlayUrl)) {
+      await navigateAndWait(tabId, overlayUrl);
+    }
+    await waitForContentScript(tabId);
+    captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
+  }
+  if (!captured || !captured.ok) {
+    throw new Error(captured?.detail || 'Não foi possível ler Dados de contato.');
+  }
+  return captured;
+}
+
+async function captureProfileContactForLead(profileUrl, leadId, leadName) {
+  const tabId = await ensureWorkTab();
+  const captured = await captureContactInfoFromTab(tabId, profileUrl);
+  const result = await apiRequest('/linkedin/profile/contact', {
+    method: 'POST',
+    body: {
+      profile_url: captured.profile_url || profileUrl,
+      lead_id: leadId || null,
+      name: captured.name || leadName || null,
+      headline: captured.headline || null,
+      emails: captured.emails || [],
+      phones: captured.phones || [],
+      websites: captured.websites || [],
+      address: captured.address || null,
+      aniversario: captured.aniversario || null,
+      linkedin_connected_at: captured.linkedin_connected_at || null,
+      connection_degree: captured.connection_degree || null,
+      apply: true,
+      only_missing: false,
+    },
+  });
+  await addLog(
+    `Lead atualizado pelo LinkedIn: ${
+      (result.updated_fields || []).join(', ') || 'nenhum campo novo'
+    }.`
+  );
+  return { result };
+}
+
 async function captureProfileContact() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (
@@ -509,24 +562,7 @@ async function runContactBatch(maxProfiles = 25) {
       try {
         const profileUrl = String(target.linkedin_url || '').replace(/\/+$/, '');
         if (!profileUrl) throw new Error('Perfil sem URL do LinkedIn.');
-        await navigateAndWait(tabId, profileUrl);
-        let captured;
-        try {
-          captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
-        } catch (error) {
-          // If clicking "Dados de contato" caused a full navigation to the overlay page,
-          // the message port may have closed; retry once on the overlay URL.
-          const overlayUrl = `${profileUrl}/overlay/contact-info/`;
-          const tab = await chrome.tabs.get(tabId).catch(() => null);
-          if (!tab || !samePath(tab.url || '', overlayUrl)) {
-            await navigateAndWait(tabId, overlayUrl);
-          }
-          await waitForContentScript(tabId);
-          captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
-        }
-        if (!captured || !captured.ok) {
-          throw new Error(captured?.detail || 'Não foi possível ler Dados de contato.');
-        }
+        const captured = await captureContactInfoFromTab(tabId, profileUrl);
         const result = await apiRequest('/linkedin/profile/contact', {
           method: 'POST',
           body: {
@@ -729,6 +765,19 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }.`
       );
       return { result };
+    });
+  }
+  if (message.type === 'CAPTURE_PROFILE_CONTACT_FOR_LEAD') {
+    return respond(async () => {
+      if (batchPromise) {
+        throw new Error('Aguarde a captura em lote terminar antes de atualizar um lead.');
+      }
+      if (!message.profileUrl) {
+        throw new Error('Informe a URL do LinkedIn do lead.');
+      }
+      return await withWorkLock(() =>
+        captureProfileContactForLead(message.profileUrl, message.leadId, message.leadName)
+      );
     });
   }
   if (message.type === 'START_CONTACT_BATCH') {

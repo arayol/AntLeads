@@ -156,6 +156,7 @@ class LinkedInProfileContactRequest(BaseModel):
     """Contact details visible in a LinkedIn profile's Contact info modal."""
 
     profile_url: str = Field(..., min_length=5, max_length=500)
+    lead_id: UUID | None = None
     name: str | None = Field(default=None, max_length=200)
     headline: str | None = Field(default=None, max_length=500)
     emails: list[str] = Field(default_factory=list, max_length=20)
