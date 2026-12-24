@@ -197,12 +197,19 @@ els.sync.addEventListener('click', async () => {
   await withButton(els.sync, async () => {
     showMessage('Sincronizando conversas no LinkedIn...');
     const response = await sendMessage({ type: 'SYNC_NOW', maxConversations: 25 });
-    showMessage(
-      `Sincronização concluída: ${response.result?.conversations ?? 0} conversa(s), ${
-        response.result?.messages ?? 0
-      } mensagem(ns) nova(s).`,
-      'success'
-    );
+    const result = response.result || {};
+    let message =
+      `Sincronização concluída: ${result.conversations ?? 0} conversa(s), ` +
+      `${result.messages ?? 0} mensagem(ns) nova(s).`;
+    if ((result.unread_found ?? 0) > 0) {
+      message += ` Não lidas: ${result.unread_synced ?? 0}/${result.unread_found} sincronizada(s).`;
+      if ((result.remaining_unread ?? 0) > 0) {
+        message += ` Restam ${result.remaining_unread} não lida(s) para o próximo clique.`;
+      }
+    } else if ((result.remaining_conversations ?? 0) > 0) {
+      message += ` Restam ${result.remaining_conversations} conversa(s) na lista.`;
+    }
+    showMessage(message, 'success');
     await refreshState();
     await refreshRemoteStatus();
   });

@@ -36,6 +36,11 @@
   const THREAD_HISTORY_MAX_MESSAGES = 300;
   const THREAD_HISTORY_TIMEOUT_MS = 40000;
   const THREAD_HISTORY_WAIT_MS = 2200;
+  const CONVERSATION_SCAN_MAX_ROUNDS = 40;
+  const CONVERSATION_SCAN_MAX_ITEMS = 300;
+  const CONVERSATION_SCAN_TIMEOUT_MS = 30000;
+  const CONVERSATION_SCAN_WAIT_MS = 900;
+  const UNREAD_PATTERN = /unread|não[\s_-]?lid[ao]s?|nao[\s_-]?lid[ao]s?|no[\s_-]?leíd[ao]s?|sin[\s_-]?leer/i;
   const LOAD_OLDER_MESSAGE_PATTERNS = [
     /carregar mensagens anteriores/i,
     /ver mensagens anteriores/i,
@@ -1292,6 +1297,246 @@
     };
   }
 
+  function threadUrlFromAnchor(anchor) {
+    if (!anchor) return null;
+    try {
+      const url = new URL(anchor.href, window.location.origin);
+      if (!url.pathname.includes('/messaging/thread/')) return null;
+      return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function threadUrlsInNode(node) {
+    const urls = new Set();
+    if (!node) return urls;
+    for (const anchor of node.querySelectorAll('a[href*="/messaging/thread/"]')) {
+      const url = threadUrlFromAnchor(anchor);
+      if (url) urls.add(url);
+    }
+    return urls;
+  }
+
+  function conversationRowForAnchor(anchor, targetUrl) {
+    const initial = anchor.closest(
+      'li, [role="listitem"], [class*="conversation-listitem"], [class*="conversation-card"]'
+    );
+    if (initial && threadUrlsInNode(initial).size === 1) return initial;
+    let node = anchor.parentElement;
+    let depth = 0;
+    while (node && node !== document.body && depth < 7) {
+      const urls = threadUrlsInNode(node);
+      if (urls.size === 1 && urls.has(targetUrl)) return node;
+      node = node.parentElement;
+      depth += 1;
+    }
+    return initial || anchor.parentElement;
+  }
+
+  function conversationUnreadSignal(anchor, row) {
+    const scope = row || anchor.parentElement;
+    if (!scope) return { unread: false, unread_count: 0 };
+    const attrs = [
+      scope.className?.toString?.() || '',
+      anchor.className?.toString?.() || '',
+      scope.getAttribute?.('aria-label') || '',
+      anchor.getAttribute?.('aria-label') || '',
+      scope.getAttribute?.('data-unread') || '',
+      anchor.getAttribute?.('data-unread') || '',
+      scope.getAttribute?.('data-test-id') || '',
+      anchor.getAttribute?.('data-test-id') || '',
+    ].join(' ');
+    if (UNREAD_PATTERN.test(attrs)) {
+      const countMatch = attrs.match(/(\d+)\s*(?:unread|não lidas?|nao lidas?|no leídas?|sin leer)/i);
+      return {
+        unread: true,
+        unread_count: countMatch ? Math.max(1, Number(countMatch[1]) || 1) : 1,
+      };
+    }
+    const badgeNodes = scope.querySelectorAll(
+      '[class*="unread"], [data-test-id*="unread"], .notification-badge, [aria-label*="unread" i], [aria-label*="não lida" i], [aria-label*="nao lida" i]'
+    );
+    for (const node of badgeNodes) {
+      if (!isVisible(node)) continue;
+      const label = [
+        node.className?.toString?.() || '',
+        node.getAttribute?.('aria-label') || '',
+        textOf(node),
+      ].join(' ');
+      if (!UNREAD_PATTERN.test(label) && !/notification-badge/i.test(node.className?.toString?.() || '')) {
+        continue;
+      }
+      const text = textOf(node);
+      const match = text.match(/\d+/) || label.match(/(\d+)\s*(?:unread|não lidas?|nao lidas?|no leídas?|sin leer)/i);
+      return {
+        unread: true,
+        unread_count: match ? Math.max(1, Number(match[0].match(/\d+/)?.[0]) || 1) : 1,
+      };
+    }
+    return { unread: false, unread_count: 0 };
+  }
+
+  function extractConversationEntriesFromDom() {
+    const entries = new Map();
+    for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
+      const url = threadUrlFromAnchor(anchor);
+      if (!url) continue;
+      const row = conversationRowForAnchor(anchor, url);
+      const signal = conversationUnreadSignal(anchor, row);
+      const existing = entries.get(url);
+      if (!existing) {
+        entries.set(url, {
+          url,
+          unread: signal.unread,
+          unread_count: signal.unread_count || 0,
+        });
+      } else {
+        existing.unread = existing.unread || signal.unread;
+        existing.unread_count = Math.max(existing.unread_count || 0, signal.unread_count || 0);
+      }
+    }
+    return entries;
+  }
+
+  function findConversationListScrollContainer() {
+    const anchors = Array.from(document.querySelectorAll('a[href*="/messaging/thread/"]'));
+    const candidates = new Map();
+    for (const anchor of anchors) {
+      let node = anchor.parentElement;
+      let depth = 0;
+      while (node && node !== document.body && depth < 15) {
+        if (isScrollableMessageContainer(node)) {
+          const count = node.querySelectorAll('a[href*="/messaging/thread/"]').length;
+          if (count > 0 && !candidates.has(node)) {
+            candidates.set(node, { count, depth });
+          }
+        }
+        node = node.parentElement;
+        depth += 1;
+      }
+    }
+    let best = null;
+    for (const [element, info] of candidates.entries()) {
+      if (
+        !best ||
+        info.count > best.info.count ||
+        (info.count === best.info.count && info.depth > best.info.depth)
+      ) {
+        best = { element, info };
+      }
+    }
+    if (best) return best.element;
+    const explicitSelectors = [
+      '.msg-conversations-container__conversations-list',
+      '.msg-conversations-container__conversations-list-wrapper',
+      '.msg-conversation-list',
+      'ul.msg-conversation-list',
+      '.msg-conversations-container',
+    ];
+    for (const selector of explicitSelectors) {
+      for (const element of document.querySelectorAll(selector)) {
+        if (!isVisible(element)) continue;
+        if (
+          /(auto|scroll|overlay)/i.test(
+            `${window.getComputedStyle(element).overflowY} ${window.getComputedStyle(element).overflow}`
+          ) &&
+          element.querySelectorAll('a[href*="/messaging/thread/"]').length > 0
+        ) {
+          return element;
+        }
+      }
+    }
+    return null;
+  }
+
+  async function scanConversationList(maxItems = CONVERSATION_SCAN_MAX_ITEMS) {
+    const startedAt = Date.now();
+    const limit = Math.max(1, Math.min(Number(maxItems) || CONVERSATION_SCAN_MAX_ITEMS, 1000));
+    const all = new Map();
+    const mergeCurrent = () => {
+      for (const [url, entry] of extractConversationEntriesFromDom().entries()) {
+        const existing = all.get(url);
+        if (!existing) {
+          all.set(url, entry);
+        } else {
+          existing.unread = existing.unread || entry.unread;
+          existing.unread_count = Math.max(existing.unread_count || 0, entry.unread_count || 0);
+        }
+      }
+      return all.size;
+    };
+
+    await waitFor(() => document.querySelector('a[href*="/messaging/thread/"]'), 6000);
+    mergeCurrent();
+    const container = findConversationListScrollContainer();
+    let rounds = 0;
+    if (container) {
+      const originalScrollTop = container.scrollTop;
+      const setScrollTop = (value) => {
+        container.scrollTop = value;
+        container.dispatchEvent(new Event('scroll', { bubbles: true }));
+      };
+      if (container.scrollTop > 0) {
+        setScrollTop(0);
+        await sleep(500);
+        mergeCurrent();
+      }
+      let stagnantRounds = 0;
+      while (
+        rounds < CONVERSATION_SCAN_MAX_ROUNDS &&
+        all.size < limit &&
+        Date.now() - startedAt < CONVERSATION_SCAN_TIMEOUT_MS
+      ) {
+        const beforeSize = all.size;
+        const beforeTop = container.scrollTop;
+        const beforeHeight = container.scrollHeight;
+        const step = Math.max(160, Math.floor(container.clientHeight * 0.75));
+        setScrollTop(Math.min(container.scrollHeight, container.scrollTop + step));
+        let contentChanged = false;
+        const waitStarted = Date.now();
+        while (Date.now() - waitStarted < CONVERSATION_SCAN_WAIT_MS) {
+          await sleep(220);
+          const nowSize = mergeCurrent();
+          if (nowSize > beforeSize || container.scrollHeight > beforeHeight + 5) {
+            contentChanged = true;
+            break;
+          }
+        }
+        const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 2;
+        const moved = container.scrollTop > beforeTop + 2;
+        rounds += 1;
+        if (contentChanged) {
+          stagnantRounds = 0;
+        } else {
+          stagnantRounds += 1;
+        }
+        if (atBottom && (!moved || stagnantRounds >= 2)) break;
+        if (stagnantRounds >= 4) break;
+      }
+      if (originalScrollTop !== container.scrollTop) {
+        try {
+          setScrollTop(originalScrollTop);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+    mergeCurrent();
+    const conversations = Array.from(all.values()).slice(0, limit);
+    const unreadCount = conversations.filter((item) => item.unread).length;
+    return {
+      conversations,
+      debug: {
+        path: window.location.pathname,
+        totalSeen: all.size,
+        unread: unreadCount,
+        rounds,
+        hasScrollContainer: Boolean(container),
+      },
+    };
+  }
+
   function canonicalCompanyUrl(value) {
     if (!value) return null;
     try {
@@ -1600,6 +1845,14 @@
     if (message.type === 'EXTRACT_THREAD_LINKS') {
       respond(extractThreadLinks(message.max || 25));
       return;
+    }
+    if (message.type === 'SCAN_CONVERSATION_LIST') {
+      scanConversationList(message.maxItems || CONVERSATION_SCAN_MAX_ITEMS)
+        .then(respond)
+        .catch((error) =>
+          respond({ ok: false, status: 'failed', detail: String(error?.message || error) })
+        );
+      return true;
     }
     if (message.type === 'EXECUTE_ACTION') {
       executeAction(message.action)

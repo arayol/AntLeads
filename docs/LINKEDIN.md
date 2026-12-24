@@ -49,11 +49,12 @@ Componentes:
 ### 1. Ler mensagens e atualizar o pipeline
 
 1. O usuário abre o LinkedIn (Mensagens) ou usa “Sincronizar conversas” no popup.
-2. A extensão percorre as conversas visíveis na lista (até 25 por execução), com atraso
-   aleatório entre elas. No botão “Sincronizar conversas”, cada thread é rolada para cima
-   para carregar mensagens anteriores antes de enviar o snapshot ao backend (com limites de
-   tempo e quantidade). A sincronização automática da conversa aberta lê apenas o trecho
-   visível no momento.
+2. No botão “Sincronizar conversas”, a extensão rola a lista de conversas para coletar
+   threads além das primeiras posições, prioriza as não lidas e sincroniza até 25 conversas
+   por execução (com atraso aleatório entre elas), informando quantas não lidas restaram.
+   Cada thread é rolada para cima para carregar mensagens anteriores antes de enviar o
+   snapshot ao backend (com limites de tempo e quantidade). A sincronização automática da
+   conversa aberta lê apenas o trecho visível no momento.
 3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
    `external_id` ou por assinatura determinística (`dom:<sha256>`).
 4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
