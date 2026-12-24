@@ -704,6 +704,9 @@ async def _ingest_conversation(
             stats["leads_created"] += 1
 
     if lead is not None:
+        cleaned_lead_name = _clean_profile_name(lead.name)
+        if cleaned_lead_name and cleaned_lead_name != lead.name:
+            lead.name = cleaned_lead_name
         updates: dict = {}
         info = lead.contact_info or {}
         if participant_url and not info.get("linkedin"):
@@ -805,11 +808,7 @@ def serialize_conversation(
         "id": str(conversation.id),
         "thread_key": conversation.thread_key,
         "thread_url": conversation.thread_url,
-        "participant_name": (
-            (lead.name or "").strip()
-            if lead is not None and (lead.name or "").strip()
-            else (_clean_profile_name(conversation.participant_name) or "")
-        ),
+        "participant_name": _clean_profile_name(conversation.participant_name) or "",
         "participant_linkedin_url": conversation.participant_linkedin_url,
         "connection_degree": degree,
         "is_network": degree == DEGREE_FIRST,
