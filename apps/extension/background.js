@@ -151,6 +151,9 @@ function isExpectedTabUrl(currentUrl, expectedUrl) {
     if (/^\/in\/[^/]+\/overlay\/contact-info$/i.test(expectedPath)) {
       return /^\/in\/[^/]+\/overlay\/contact-info$/i.test(currentPath);
     }
+    if (expectedPath === '/messaging') {
+      return currentPath === '/messaging' || currentPath.startsWith('/messaging/');
+    }
     const expectedCompany = expectedPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
     const currentCompany = currentPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
     if (expectedCompany && currentCompany) {
@@ -282,9 +285,9 @@ async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
   throw new Error(`Tempo esgotado aguardando ${expectedUrl}`);
 }
 
-async function navigateAndWait(tabId, url) {
+async function navigateAndWait(tabId, url, timeoutMs = 30000) {
   await chrome.tabs.update(tabId, { url, active: false });
-  await waitForTab(tabId, url);
+  await waitForTab(tabId, url, timeoutMs);
   await waitForContentScript(tabId);
 }
 
@@ -457,9 +460,10 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
   const limit = Math.max(1, Math.min(Number(maxConversations) || SYNC_MAX_CONVERSATIONS, 100));
   const tabId = await ensureWorkTab();
-  await navigateAndWait(tabId, 'https://www.linkedin.com/messaging/');
+  const unreadUrl = 'https://www.linkedin.com/messaging/?filter=unread';
+  await navigateAndWait(tabId, unreadUrl, 45000);
   let scan = { conversations: [], debug: {} };
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       const response = await sendToTab(
         tabId,
@@ -481,14 +485,27 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   if (!entries.length) {
     const debug = scan?.debug || {};
     await addLog(
-      `Nenhuma conversa encontrada em ${debug.path || 'página desconhecida'} ` +
-        `(vistas=${debug.totalSeen ?? 0}, rolagens=${debug.rounds ?? 0}, lista=${debug.hasScrollContainer ? 'ok' : 'não'})` +
-        `${debug.error ? `: ${debug.error}` : ''}. Confirme se o LinkedIn está logado e abra Mensagens.`
+      `Nenhuma conversa não lida encontrada no filtro de Mensagens ` +
+        `(${debug.path || 'página desconhecida'}, vistas=${debug.totalSeen ?? 0}, ` +
+        `rolagens=${debug.rounds ?? 0}, lista=${debug.hasScrollContainer ? 'ok' : 'não'})` +
+        `${debug.error ? `: ${debug.error}` : ''}.`
     );
+    await chrome.storage.local.set({ lastSyncAt: new Date().toISOString() });
+    return {
+      conversations: 0,
+      messages: 0,
+      conversations_seen: 0,
+      conversations_selected: 0,
+      unread_found: 0,
+      unread_synced: 0,
+      remaining_unread: 0,
+      remaining_conversations: 0,
+      no_unread: true,
+    };
   } else {
     await addLog(
-      `Sincronizando ${selected.length} de ${entries.length} conversa(s) do LinkedIn ` +
-        `(${selectedUnread} não lida(s) priorizada(s), ${totalUnread} não lida(s) encontrada(s))...`
+      `Filtro não lidas: ${entries.length} conversa(s) encontrada(s); ` +
+        `sincronizando ${selected.length} (${selectedUnread} não lida(s))...`
     );
   }
   let totalConversations = 0;

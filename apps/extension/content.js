@@ -1465,15 +1465,20 @@
   async function scanConversationList(maxItems = CONVERSATION_SCAN_MAX_ITEMS) {
     const startedAt = Date.now();
     const limit = Math.max(1, Math.min(Number(maxItems) || CONVERSATION_SCAN_MAX_ITEMS, 1000));
+    const unreadFilterActive = /(?:^|[?&])filter=unread(?:&|$)/i.test(window.location.search);
     const all = new Map();
     const mergeCurrent = () => {
       for (const [url, entry] of extractConversationEntriesFromDom().entries()) {
+        const normalized = unreadFilterActive ? { ...entry, unread: true } : entry;
         const existing = all.get(url);
         if (!existing) {
-          all.set(url, entry);
+          all.set(url, normalized);
         } else {
-          existing.unread = existing.unread || entry.unread;
-          existing.unread_count = Math.max(existing.unread_count || 0, entry.unread_count || 0);
+          existing.unread = existing.unread || normalized.unread;
+          existing.unread_count = Math.max(
+            existing.unread_count || 0,
+            normalized.unread_count || 0
+          );
         }
       }
       return all.size;
@@ -1541,6 +1546,7 @@
       conversations,
       debug: {
         path: window.location.pathname,
+        filter: unreadFilterActive ? 'unread' : null,
         totalSeen: all.size,
         unread: unreadCount,
         rounds,

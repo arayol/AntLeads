@@ -14,7 +14,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, or_, select
+from sqlalchemy import func, insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -640,14 +640,6 @@ async def _ingest_conversation(
     )
     if lead is None and participant_url:
         lead = await _find_lead_by_linkedin(db, participant_url)
-    has_inbound = any(
-        message.direction == LinkedInMessageDirection.INBOUND for message in payload.messages
-    )
-    # Do not store outbound-only connection invitation notes from people outside the CRM.
-    # An unlinked conversation becomes visible when there is a real inbound message (or when
-    # auto_create_leads is enabled).
-    if lead is None and not has_inbound and not settings.auto_create_leads:
-        return {**stats, "_stage_changes": [], "_skipped_unlinked_outbound": True}
     was_created = conversation is None
     if conversation is None:
         conversation = LinkedInConversationORM(
@@ -813,7 +805,11 @@ def serialize_conversation(
         "id": str(conversation.id),
         "thread_key": conversation.thread_key,
         "thread_url": conversation.thread_url,
-        "participant_name": _clean_profile_name(conversation.participant_name) or "",
+        "participant_name": (
+            (lead.name or "").strip()
+            if lead is not None and (lead.name or "").strip()
+            else (_clean_profile_name(conversation.participant_name) or "")
+        ),
         "participant_linkedin_url": conversation.participant_linkedin_url,
         "connection_degree": degree,
         "is_network": degree == DEGREE_FIRST,
@@ -838,20 +834,9 @@ async def list_conversations(
     only_network: bool | None = None,
 ) -> list[dict]:
     settings = await get_or_create_settings(db, user.id)
-    inbound_exists = (
-        select(LinkedInMessageORM.id)
-        .where(
-            LinkedInMessageORM.conversation_id == LinkedInConversationORM.id,
-            LinkedInMessageORM.direction == LinkedInMessageDirection.INBOUND.value,
-        )
-        .exists()
-    )
     result = await db.execute(
         select(LinkedInConversationORM)
-        .where(
-            LinkedInConversationORM.user_id == str(user.id),
-            or_(LinkedInConversationORM.lead_id.isnot(None), inbound_exists),
-        )
+        .where(LinkedInConversationORM.user_id == str(user.id))
         .order_by(
             LinkedInConversationORM.last_message_at.desc().nullslast(),
             LinkedInConversationORM.updated_at.desc(),
@@ -1671,21 +1656,10 @@ async def invite_candidate(
 
 async def get_status(db: AsyncSession, user: UserORM) -> dict:
     settings = await get_or_create_settings(db, user.id)
-    inbound_exists = (
-        select(LinkedInMessageORM.id)
-        .where(
-            LinkedInMessageORM.conversation_id == LinkedInConversationORM.id,
-            LinkedInMessageORM.direction == LinkedInMessageDirection.INBOUND.value,
-        )
-        .exists()
-    )
     conversations = await db.execute(
         select(func.count())
         .select_from(LinkedInConversationORM)
-        .where(
-            LinkedInConversationORM.user_id == str(user.id),
-            or_(LinkedInConversationORM.lead_id.isnot(None), inbound_exists),
-        )
+        .where(LinkedInConversationORM.user_id == str(user.id))
     )
     candidates = await db.execute(
         select(func.count())

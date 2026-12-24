@@ -213,7 +213,7 @@ async def test_sync_cleans_presence_and_degree_from_linked_outbound_conversation
 
 
 @pytest.mark.asyncio
-async def test_sync_skips_unlinked_outbound_invites_but_keeps_inbound_thread(db):
+async def test_sync_cleans_unlinked_outbound_and_keeps_inbound_thread(db):
     user = await _user(db)
     outbound = LinkedInConversationSync(
         thread_key="thread:jovandro",
@@ -234,13 +234,18 @@ async def test_sync_skips_unlinked_outbound_invites_but_keeps_inbound_thread(db)
             )
         ],
     )
-    skipped = await service.sync_conversations(
+    stored = await service.sync_conversations(
         db, user, LinkedInSyncRequest(conversations=[outbound])
     )
-    assert skipped["conversations_created"] == 0
-    assert skipped["messages_created"] == 0
-    assert await _conversations(db) == []
-    assert await _messages(db) == []
+    assert stored["conversations_created"] == 1
+    assert stored["messages_created"] == 1
+    conversation = (await _conversations(db))[0]
+    assert conversation.participant_name == "Jovandro Nicolli"
+    assert conversation.lead_id is None
+    listed = await service.list_conversations(db, user)
+    assert [item["participant_name"] for item in listed] == ["Jovandro Nicolli"]
+    status = await service.get_status(db, user)
+    assert status["conversations"] == 1
 
     inbound = LinkedInConversationSync(
         **{
@@ -259,19 +264,12 @@ async def test_sync_skips_unlinked_outbound_invites_but_keeps_inbound_thread(db)
     accepted = await service.sync_conversations(
         db, user, LinkedInSyncRequest(conversations=[inbound])
     )
-    assert accepted["conversations_created"] == 1
+    assert accepted["conversations_updated"] == 1
     assert accepted["messages_created"] == 1
-    conversation = (await _conversations(db))[0]
-    assert conversation.participant_name == "Jovandro Nicolli"
-    assert conversation.lead_id is None
-    listed = await service.list_conversations(db, user)
-    assert [item["participant_name"] for item in listed] == ["Jovandro Nicolli"]
-    status = await service.get_status(db, user)
-    assert status["conversations"] == 1
 
 
 @pytest.mark.asyncio
-async def test_existing_unlinked_outbound_only_conversation_is_hidden(db):
+async def test_existing_unlinked_outbound_only_conversation_is_cleaned_and_visible(db):
     user = await _user(db)
     conversation = LinkedInConversationORM(
         user_id=str(user.id),
@@ -297,9 +295,10 @@ async def test_existing_unlinked_outbound_only_conversation_is_hidden(db):
         )
     )
     await db.flush()
-    assert await service.list_conversations(db, user) == []
+    listed = await service.list_conversations(db, user)
+    assert [item["participant_name"] for item in listed] == ["Legacy Invite"]
     status = await service.get_status(db, user)
-    assert status["conversations"] == 0
+    assert status["conversations"] == 1
 
 
 @pytest.mark.asyncio

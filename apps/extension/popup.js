@@ -198,6 +198,12 @@ els.sync.addEventListener('click', async () => {
     showMessage('Sincronizando conversas no LinkedIn...');
     const response = await sendMessage({ type: 'SYNC_NOW', maxConversations: 25 });
     const result = response.result || {};
+    if (result.no_unread) {
+      showMessage('Nenhuma conversa não lida encontrada no filtro do LinkedIn.', 'success');
+      await refreshState();
+      await refreshRemoteStatus();
+      return;
+    }
     let message =
       `Sincronização concluída: ${result.conversations ?? 0} conversa(s), ` +
       `${result.messages ?? 0} mensagem(ns) nova(s).`;

@@ -49,12 +49,13 @@ Componentes:
 ### 1. Ler mensagens e atualizar o pipeline
 
 1. O usuário abre o LinkedIn (Mensagens) ou usa “Sincronizar conversas” no popup.
-2. No botão “Sincronizar conversas”, a extensão rola a lista de conversas para coletar
-   threads além das primeiras posições, prioriza as não lidas e sincroniza até 25 conversas
-   por execução (com atraso aleatório entre elas), informando quantas não lidas restaram.
-   Cada thread é rolada para cima para carregar mensagens anteriores antes de enviar o
-   snapshot ao backend (com limites de tempo e quantidade). A sincronização automática da
-   conversa aberta lê apenas o trecho visível no momento.
+2. No botão “Sincronizar conversas”, a extensão abre a lista de Mensagens com o filtro
+   `?filter=unread`, rola a lista para coletar as conversas não lidas além das primeiras
+   posições e sincroniza até 25 conversas por execução (com atraso aleatório entre elas),
+   informando quantas não lidas restaram. Cada thread é rolada para cima para carregar
+   mensagens anteriores antes de enviar o snapshot ao backend (com limites de tempo e
+   quantidade). A sincronização automática da conversa aberta lê apenas o trecho visível no
+   momento.
 3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
    `external_id` ou por assinatura determinística (`dom:<sha256>`).
 4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
@@ -65,11 +66,10 @@ Componentes:
    - nunca altera automaticamente `proposal`, `won` ou `lost`.
 6. Mudanças de etapa criam as mesmas tarefas automáticas do fluxo manual.
 
-Conversas sem lead vinculado só são armazenadas quando existe alguma mensagem recebida
-(inbound) ou quando `auto_create_leads` está ativo; notas de convite apenas enviadas para
-pessoas fora do CRM são ignoradas e conversas antigas desse tipo ficam ocultas na listagem.
-O lead pode ser criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao
-ativar `auto_create_leads` (somente para conversas de 1º grau conhecido).
+Mensagens de participantes sem lead vinculado também são armazenadas na conversa, com o
+nome do participante limpo de status, grau de conexão e headlines. O lead pode ser criado
+manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
+`auto_create_leads` (somente para conversas de 1º grau conhecido).
 
 ### 2. Enviar mensagem
 
