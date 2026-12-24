@@ -835,7 +835,10 @@ async def list_conversations(
     settings = await get_or_create_settings(db, user.id)
     result = await db.execute(
         select(LinkedInConversationORM)
-        .where(LinkedInConversationORM.user_id == str(user.id))
+        .where(
+            LinkedInConversationORM.user_id == str(user.id),
+            LinkedInConversationORM.thread_key != "thread:new",
+        )
         .order_by(
             LinkedInConversationORM.last_message_at.desc().nullslast(),
             LinkedInConversationORM.updated_at.desc(),
@@ -1658,7 +1661,10 @@ async def get_status(db: AsyncSession, user: UserORM) -> dict:
     conversations = await db.execute(
         select(func.count())
         .select_from(LinkedInConversationORM)
-        .where(LinkedInConversationORM.user_id == str(user.id))
+        .where(
+            LinkedInConversationORM.user_id == str(user.id),
+            LinkedInConversationORM.thread_key != "thread:new",
+        )
     )
     candidates = await db.execute(
         select(func.count())

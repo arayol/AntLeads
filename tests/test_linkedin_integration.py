@@ -277,6 +277,7 @@ async def test_existing_unlinked_outbound_only_conversation_is_cleaned_and_visib
         thread_url="https://www.linkedin.com/messaging/thread/legacy-outbound/",
         participant_name="Legacy Invite O status está on-line Ativo agora",
         participant_linkedin_url="https://www.linkedin.com/in/legacy-invite",
+        connection_degree="1st",
         created_at=NOW,
         updated_at=NOW,
         last_message_at=NOW,

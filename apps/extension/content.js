@@ -204,8 +204,11 @@
   }
 
   function getThreadId() {
-    const match = window.location.pathname.match(/\/messaging\/thread\/([^/]+)/);
-    return match ? match[1] : null;
+    const match = window.location.pathname.match(/^\/messaging\/thread\/([^/]+)\/?$/);
+    if (!match) return null;
+    const threadId = decodeURIComponent(match[1] || '').trim();
+    if (!threadId || /^(new|create|compose)$/i.test(threadId)) return null;
+    return threadId;
   }
 
   function messageText(item) {
@@ -1313,7 +1316,10 @@
     if (!anchor) return null;
     try {
       const url = new URL(anchor.href, window.location.origin);
-      if (!url.pathname.includes('/messaging/thread/')) return null;
+      const match = url.pathname.match(/^\/messaging\/thread\/([^/]+)\/?$/);
+      if (!match) return null;
+      const threadId = decodeURIComponent(match[1] || '').trim();
+      if (!threadId || /^(new|create|compose)$/i.test(threadId)) return null;
       return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
     } catch {
       return null;
@@ -1412,7 +1418,9 @@
   }
 
   function findConversationListScrollContainer() {
-    const anchors = Array.from(document.querySelectorAll('a[href*="/messaging/thread/"]'));
+    const anchors = Array.from(document.querySelectorAll('a[href*="/messaging/thread/"]')).filter(
+      (anchor) => Boolean(threadUrlFromAnchor(anchor))
+    );
     const candidates = new Map();
     for (const anchor of anchors) {
       let node = anchor.parentElement;
@@ -1484,7 +1492,12 @@
       return all.size;
     };
 
-    await waitFor(() => document.querySelector('a[href*="/messaging/thread/"]'), 6000);
+    await waitFor(() => {
+      for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
+        if (threadUrlFromAnchor(anchor)) return true;
+      }
+      return false;
+    }, 8000);
     mergeCurrent();
     const container = findConversationListScrollContainer();
     let rounds = 0;
@@ -1825,6 +1838,7 @@
 
   async function syncCurrentThread() {
     if (!window.location.pathname.startsWith('/messaging')) return;
+    if (!getThreadId()) return;
     const payload = parseThread();
     if (!payload.messages.length && !payload.participant_name) return;
     chrome.runtime.sendMessage({ type: 'CONTENT_SYNC', payload }).catch(() => {});
