@@ -171,6 +171,138 @@ async def test_sync_creates_lead_and_is_idempotent(db):
 
 
 @pytest.mark.asyncio
+async def test_sync_cleans_presence_and_degree_from_linked_outbound_conversation(db):
+    user = await _user(db)
+    lead = await _lead(
+        db,
+        url="https://www.linkedin.com/in/edson-julkowski",
+        degree="1st",
+        name="Edson Julkowski",
+    )
+    payload = LinkedInConversationSync(
+        thread_key="thread:edson",
+        thread_url="https://www.linkedin.com/messaging/thread/edson/",
+        participant_name=(
+            "Edson Julkowski O status está disponível Dispositivo móvel • há 5 h1º grau"
+        ),
+        participant_linkedin_url="https://www.linkedin.com/in/edson-julkowski",
+        connection_degree="1st",
+        last_message_at=NOW,
+        messages=[
+            LinkedInMessageInput(
+                external_id="outbound-edson-1",
+                direction=LinkedInMessageDirection.OUTBOUND,
+                sender_name="Você",
+                text="Olá Edson, gostaria de me conectar à sua rede. Abraço, Adriano",
+                sent_at=NOW,
+            )
+        ],
+    )
+    result = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[payload])
+    )
+    assert result["conversations_created"] == 1
+    assert result["leads_linked"] == 1
+    assert result["touches_created"] == 1
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+    assert conversation.participant_name == "Edson Julkowski"
+    listed = await service.list_conversations(db, user)
+    assert [item["participant_name"] for item in listed] == ["Edson Julkowski"]
+    assert listed[0]["lead_id"] == str(lead.id)
+
+
+@pytest.mark.asyncio
+async def test_sync_skips_unlinked_outbound_invites_but_keeps_inbound_thread(db):
+    user = await _user(db)
+    outbound = LinkedInConversationSync(
+        thread_key="thread:jovandro",
+        thread_url="https://www.linkedin.com/messaging/thread/jovandro/",
+        participant_name=(
+            "Jovandro Nicolli O status está disponível Dispositivo móvel • há 16 min1º grau"
+        ),
+        participant_linkedin_url="https://www.linkedin.com/in/jovandro-nicolli",
+        connection_degree="1st",
+        last_message_at=NOW,
+        messages=[
+            LinkedInMessageInput(
+                external_id="outbound-jovandro-1",
+                direction=LinkedInMessageDirection.OUTBOUND,
+                sender_name="Você",
+                text="Oi Jovandro, gostaria de me conectar à sua rede. Abraço, Adriano",
+                sent_at=NOW,
+            )
+        ],
+    )
+    skipped = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[outbound])
+    )
+    assert skipped["conversations_created"] == 0
+    assert skipped["messages_created"] == 0
+    assert await _conversations(db) == []
+    assert await _messages(db) == []
+
+    inbound = LinkedInConversationSync(
+        **{
+            **outbound.model_dump(),
+            "messages": [
+                {
+                    "external_id": "inbound-jovandro-1",
+                    "direction": "inbound",
+                    "sender_name": "Jovandro Nicolli",
+                    "text": "Oi Adriano, tudo bem? Vamos conversar.",
+                    "sent_at": NOW,
+                }
+            ],
+        }
+    )
+    accepted = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[inbound])
+    )
+    assert accepted["conversations_created"] == 1
+    assert accepted["messages_created"] == 1
+    conversation = (await _conversations(db))[0]
+    assert conversation.participant_name == "Jovandro Nicolli"
+    assert conversation.lead_id is None
+    listed = await service.list_conversations(db, user)
+    assert [item["participant_name"] for item in listed] == ["Jovandro Nicolli"]
+    status = await service.get_status(db, user)
+    assert status["conversations"] == 1
+
+
+@pytest.mark.asyncio
+async def test_existing_unlinked_outbound_only_conversation_is_hidden(db):
+    user = await _user(db)
+    conversation = LinkedInConversationORM(
+        user_id=str(user.id),
+        thread_key="thread:legacy-outbound",
+        thread_url="https://www.linkedin.com/messaging/thread/legacy-outbound/",
+        participant_name="Legacy Invite O status está on-line Ativo agora",
+        participant_linkedin_url="https://www.linkedin.com/in/legacy-invite",
+        created_at=NOW,
+        updated_at=NOW,
+        last_message_at=NOW,
+    )
+    db.add(conversation)
+    await db.flush()
+    db.add(
+        LinkedInMessageORM(
+            conversation_id=conversation.id,
+            external_id="legacy-outbound-1",
+            direction="outbound",
+            sender_name="Você",
+            text="Olá, gostaria de me conectar à sua rede.",
+            sent_at=NOW,
+            created_at=NOW,
+        )
+    )
+    await db.flush()
+    assert await service.list_conversations(db, user) == []
+    status = await service.get_status(db, user)
+    assert status["conversations"] == 0
+
+
+@pytest.mark.asyncio
 async def test_send_message_action_first_degree_and_pipeline_update(db):
     user = await _user(db)
     lead = await _lead(db, degree="1st")

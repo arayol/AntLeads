@@ -65,9 +65,11 @@ Componentes:
    - nunca altera automaticamente `proposal`, `won` ou `lost`.
 6. Mudanças de etapa criam as mesmas tarefas automáticas do fluxo manual.
 
-Mensagens de participantes sem lead vinculado são armazenadas na conversa. O lead pode ser
-criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
-`auto_create_leads` (somente para conversas de 1º grau conhecido).
+Conversas sem lead vinculado só são armazenadas quando existe alguma mensagem recebida
+(inbound) ou quando `auto_create_leads` está ativo; notas de convite apenas enviadas para
+pessoas fora do CRM são ignoradas e conversas antigas desse tipo ficam ocultas na listagem.
+O lead pode ser criado manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao
+ativar `auto_create_leads` (somente para conversas de 1º grau conhecido).
 
 ### 2. Enviar mensagem
 

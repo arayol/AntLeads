@@ -14,7 +14,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -631,7 +631,23 @@ async def _ingest_conversation(
     }
     participant_url = canonical_linkedin_profile_url(payload.participant_linkedin_url)
     thread_key = _thread_key_for(payload, participant_url)
+    clean_name = _clean_profile_name(payload.participant_name)
     conversation = await _find_conversation(db, user.id, thread_key, participant_url)
+    lead = (
+        await db.get(LeadORM, conversation.lead_id)
+        if conversation is not None and conversation.lead_id
+        else None
+    )
+    if lead is None and participant_url:
+        lead = await _find_lead_by_linkedin(db, participant_url)
+    has_inbound = any(
+        message.direction == LinkedInMessageDirection.INBOUND for message in payload.messages
+    )
+    # Do not store outbound-only connection invitation notes from people outside the CRM.
+    # An unlinked conversation becomes visible when there is a real inbound message (or when
+    # auto_create_leads is enabled).
+    if lead is None and not has_inbound and not settings.auto_create_leads:
+        return {**stats, "_stage_changes": [], "_skipped_unlinked_outbound": True}
     was_created = conversation is None
     if conversation is None:
         conversation = LinkedInConversationORM(
@@ -640,11 +656,17 @@ async def _ingest_conversation(
             created_at=now,
             updated_at=now,
         )
+        if lead is not None:
+            conversation.lead_id = lead.id
+            stats["leads_linked"] += 1
         db.add(conversation)
         await db.flush()
         stats["conversations_created"] += 1
     else:
         stats["conversations_updated"] += 1
+        if lead is not None and conversation.lead_id is None:
+            conversation.lead_id = lead.id
+            stats["leads_linked"] += 1
 
     if not was_created and thread_key != conversation.thread_key:
         existing_key = await db.execute(
@@ -658,8 +680,8 @@ async def _ingest_conversation(
         ):
             conversation.thread_key = thread_key
 
-    if payload.participant_name:
-        conversation.participant_name = payload.participant_name.strip()[:200]
+    if clean_name:
+        conversation.participant_name = clean_name
     if participant_url:
         conversation.participant_linkedin_url = participant_url
     if payload.thread_url:
@@ -674,20 +696,14 @@ async def _ingest_conversation(
             conversation.last_message_at = last_at
     conversation.updated_at = now
 
-    lead = await db.get(LeadORM, conversation.lead_id) if conversation.lead_id else None
-    if lead is None and participant_url:
-        lead = await _find_lead_by_linkedin(db, participant_url)
-        if lead is not None:
-            conversation.lead_id = lead.id
-            stats["leads_linked"] += 1
-    if lead is None and participant_url and payload.participant_name:
+    if lead is None and participant_url and clean_name:
         degree = _effective_degree(conversation, None)
         can_create = is_first_degree_connection(degree) or not settings.only_network
         if settings.auto_create_leads and can_create:
             lead = await _create_lead_record(
                 db,
                 user=user,
-                name=payload.participant_name,
+                name=clean_name,
                 linkedin_url=participant_url,
                 degree=degree,
                 tags=["linkedin"],
@@ -797,7 +813,7 @@ def serialize_conversation(
         "id": str(conversation.id),
         "thread_key": conversation.thread_key,
         "thread_url": conversation.thread_url,
-        "participant_name": conversation.participant_name or "",
+        "participant_name": _clean_profile_name(conversation.participant_name) or "",
         "participant_linkedin_url": conversation.participant_linkedin_url,
         "connection_degree": degree,
         "is_network": degree == DEGREE_FIRST,
@@ -822,9 +838,20 @@ async def list_conversations(
     only_network: bool | None = None,
 ) -> list[dict]:
     settings = await get_or_create_settings(db, user.id)
+    inbound_exists = (
+        select(LinkedInMessageORM.id)
+        .where(
+            LinkedInMessageORM.conversation_id == LinkedInConversationORM.id,
+            LinkedInMessageORM.direction == LinkedInMessageDirection.INBOUND.value,
+        )
+        .exists()
+    )
     result = await db.execute(
         select(LinkedInConversationORM)
-        .where(LinkedInConversationORM.user_id == str(user.id))
+        .where(
+            LinkedInConversationORM.user_id == str(user.id),
+            or_(LinkedInConversationORM.lead_id.isnot(None), inbound_exists),
+        )
         .order_by(
             LinkedInConversationORM.last_message_at.desc().nullslast(),
             LinkedInConversationORM.updated_at.desc(),
@@ -1644,10 +1671,21 @@ async def invite_candidate(
 
 async def get_status(db: AsyncSession, user: UserORM) -> dict:
     settings = await get_or_create_settings(db, user.id)
+    inbound_exists = (
+        select(LinkedInMessageORM.id)
+        .where(
+            LinkedInMessageORM.conversation_id == LinkedInConversationORM.id,
+            LinkedInMessageORM.direction == LinkedInMessageDirection.INBOUND.value,
+        )
+        .exists()
+    )
     conversations = await db.execute(
         select(func.count())
         .select_from(LinkedInConversationORM)
-        .where(LinkedInConversationORM.user_id == str(user.id))
+        .where(
+            LinkedInConversationORM.user_id == str(user.id),
+            or_(LinkedInConversationORM.lead_id.isnot(None), inbound_exists),
+        )
     )
     candidates = await db.execute(
         select(func.count())
@@ -1719,10 +1757,21 @@ CONTACT_FIELDS = (
     ("linkedin_connected_at", "Conexão desde"),
 )
 _PRESENCE_SUFFIX_RE = re.compile(
-    r"\s+(?:o status está (?:on-line|online|ativo|ausente|offline)|"
-    r"status is (?:online|offline)|active now|online now)\b.*$",
-    re.IGNORECASE,
+    r"\s+(?:"
+    r"o\s+status\s+est[áa](?:\s+dispon[íi]vel|\s+on-?line|\s+online|\s+ativo(?:\s+agora)?|"
+    r"\s+ausente|\s+offline|\s+ocupad[oa])?"
+    r"|status\s+is\s+(?:online|offline|active|away|busy)"
+    r"|active\s+now|online\s+now"
+    r"|dispon[íi]vel(?:\s+agora)?"
+    r"|dispositivo\s+m[óo]vel"
+    r"|mobile\b"
+    r"|•\s*h[áa]\s+\d+.*"
+    r"|(?:1\s*(?:st|º|°|er)|2\s*(?:nd|º|°|e)|3\s*(?:rd|º|°|e)\+?)(?:\s*grau|\s*degree)?"
+    r"|(?:1|2|3)\s*[º°]?\s*(?:grau|degree)\+?"
+    r")(?!\w).*$",
+    re.IGNORECASE | re.DOTALL,
 )
+_LINKEDIN_SUFFIX_RE = re.compile(r"\s*\|\s*LinkedIn(?:\s*:.*)?$", re.IGNORECASE)
 
 
 def _clean_profile_name(value: str | None) -> str | None:
@@ -1730,6 +1779,7 @@ def _clean_profile_name(value: str | None) -> str | None:
     if not raw:
         return None
     cleaned = _PRESENCE_SUFFIX_RE.sub("", raw).strip()
+    cleaned = _LINKEDIN_SUFFIX_RE.sub("", cleaned).strip()
     return cleaned[:200] or None
 
 

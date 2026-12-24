@@ -113,9 +113,10 @@
     if (!raw) return '';
     return raw
       .replace(
-        /\s+(?:o status está (?:on-line|online|ativo|ausente|offline)|status is (?:online|offline)|active now|online now)\b.*$/i,
+        /\s+(?:o\s+status\s+est[áa](?:\s+dispon[íi]vel|\s+on-?line|\s+online|\s+ativo(?:\s+agora)?|\s+ausente|\s+offline|\s+ocupad[oa])?|status\s+is\s+(?:online|offline|active|away|busy)|active\s+now|online\s+now|dispon[íi]vel(?:\s+agora)?|dispositivo\s+m[óo]vel|mobile\b|•\s*h[áa]\s+\d+.*|(?:(?:1\s*(?:st|º|°|er))|(?:2\s*(?:nd|º|°|e))|(?:3\s*(?:rd|º|°|e)\+?))(?:\s*grau|\s*degree)?|(?:1|2|3)\s*[º°]?\s*(?:grau|degree)\+?)(?!\w).*$/i,
         ''
       )
+      .replace(/\s*\|\s*LinkedIn(?:\s*:.*)?$/i, '')
       .trim();
   }
 
@@ -260,10 +261,21 @@
     const headerRoot = findHeaderRoot();
     const header = headerRoot || document;
     const link = findHeaderProfileLink();
-    const participantName =
-      textOf(link) ||
-      textOf(queryFirst(header, ['.msg-entity-lockup__entity-title', 'h2', 'h3'])) ||
-      '';
+    const titleNode = queryFirst(header, [
+      '.msg-entity-lockup__entity-title',
+      '.msg-thread__link-to-profile span[aria-hidden="true"]',
+      '.msg-thread__link-to-profile',
+      '.msg-entity-lockup__title',
+      '.msg-conversation-card__participant-names',
+      'main h1',
+      'main h2',
+      'h2',
+      'h3',
+    ]);
+    const linkNameNode = link?.querySelector('span[aria-hidden="true"]');
+    const participantName = cleanProfileName(
+      textOf(titleNode) || textOf(linkNameNode) || textOf(link)
+    );
     let participantUrl = link ? canonicalProfileUrl(link.href) : null;
     if (!participantUrl) {
       const anyProfile = document.querySelector('a[href*="/in/"]');
