@@ -613,6 +613,25 @@
     );
   }
 
+  function isContactOverlayPath() {
+    return /\/overlay\/contact-info\/?/.test(window.location.pathname);
+  }
+
+  function contactOverlayRoot() {
+    return findContactInfoModal() || document.querySelector('main') || document.body;
+  }
+
+  function contactRootHasData(root) {
+    if (!root) return false;
+    const extracted = extractContactInfo(root);
+    return Boolean(
+      extracted.emails.length ||
+        extracted.phones.length ||
+        extracted.websites.length ||
+        extracted.address
+    );
+  }
+
   function extractContactInfo(modal) {
     const emails = new Set();
     const phones = new Set();
@@ -721,31 +740,20 @@
     if (!profileUrl) {
       return { ok: false, status: 'failed', detail: 'URL do perfil do LinkedIn inválida.' };
     }
-    const isOverlayPage = /\/overlay\/contact-info\/?/.test(window.location.pathname);
+    const isOverlayPage = isContactOverlayPath();
     let modal = null;
     let openedByUs = false;
     if (isOverlayPage) {
       const overlayRoot = await waitFor(() => {
-        const root = findContactInfoModal() || document.querySelector('main') || document.body;
+        const root = contactOverlayRoot();
         if (!root) return null;
         const text = textOf(root);
         if (text.length < 20) return null;
-        const extracted = extractContactInfo(root);
-        if (
-          extracted.emails.length ||
-          extracted.phones.length ||
-          extracted.websites.length ||
-          extracted.address
-        ) {
-          return root;
-        }
+        if (contactRootHasData(root)) return root;
+        if (/dados de contato|contact info/i.test(text) && text.length > 80) return root;
         return null;
-      }, 6000);
-      modal =
-        overlayRoot ||
-        findContactInfoModal() ||
-        document.querySelector('main') ||
-        document.body;
+      }, 8000);
+      modal = overlayRoot || contactOverlayRoot();
     } else {
       const trigger = findContactInfoTrigger();
       if (!trigger) {
@@ -758,13 +766,23 @@
       }
       trigger.click();
       openedByUs = true;
-      modal = await waitFor(() => findContactInfoModal(), 8000);
+      modal = await waitFor(() => {
+        const candidate = findContactInfoModal();
+        if (candidate) return candidate;
+        if (isContactOverlayPath()) {
+          const root = contactOverlayRoot();
+          if (root && (contactRootHasData(root) || /dados de contato|contact info/i.test(textOf(root)))) {
+            return root;
+          }
+        }
+        return null;
+      }, 10000);
       if (!modal) {
         return {
           ok: false,
           status: 'failed',
           detail:
-            'A janela de Dados de contato não abriu neste perfil. Se ela abriu numa página /overlay/contact-info/, tente capturar novamente nessa página.',
+            'A janela de Dados de contato não abriu neste perfil. Se a página mudou para /overlay/contact-info/, aguarde carregar e tente novamente.',
         };
       }
     }

@@ -475,10 +475,23 @@ async function runContactBatch(maxProfiles = 25) {
       state.lastDetail = '';
       await setContactBatchState(state);
       try {
-        const base = String(target.linkedin_url || '').replace(/\/+$/, '');
-        const overlayUrl = `${base}/overlay/contact-info/`;
-        await navigateAndWait(tabId, overlayUrl);
-        const captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 20000);
+        const profileUrl = String(target.linkedin_url || '').replace(/\/+$/, '');
+        if (!profileUrl) throw new Error('Perfil sem URL do LinkedIn.');
+        await navigateAndWait(tabId, profileUrl);
+        let captured;
+        try {
+          captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
+        } catch (error) {
+          // If clicking "Dados de contato" caused a full navigation to the overlay page,
+          // the message port may have closed; retry once on the overlay URL.
+          const overlayUrl = `${profileUrl}/overlay/contact-info/`;
+          const tab = await chrome.tabs.get(tabId).catch(() => null);
+          if (!tab || !samePath(tab.url || '', overlayUrl)) {
+            await navigateAndWait(tabId, overlayUrl);
+          }
+          await waitForContentScript(tabId);
+          captured = await sendToTab(tabId, { type: 'CAPTURE_CONTACT_INFO' }, 25000);
+        }
         if (!captured || !captured.ok) {
           throw new Error(captured?.detail || 'Não foi possível ler Dados de contato.');
         }
@@ -514,6 +527,7 @@ async function runContactBatch(maxProfiles = 25) {
         state.failed += 1;
         state.errors = [...state.errors.slice(-19), `${target.name}: ${detail}`];
         state.lastDetail = detail;
+        await addLog(`Lote: ${target.name}: ${detail}`);
         if (/Sessão do LinkedIn não autenticada|checkpoint|authwall|login/i.test(detail)) {
           state.processed += 1;
           state.canceled = true;
