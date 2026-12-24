@@ -935,7 +935,7 @@
       return;
     }
     if (message.type === 'EXTRACT_THREAD_LINKS') {
-      respond({ links: extractThreadLinks(message.max || 25) });
+      respond(extractThreadLinks(message.max || 25));
       return;
     }
     if (message.type === 'EXECUTE_ACTION') {

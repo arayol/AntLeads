@@ -22,6 +22,26 @@ const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
 let workChain = Promise.resolve();
 let batchPromise = null;
+let batchCancelRequested = false;
+let batchKeepAliveTimer = null;
+
+function startBatchKeepAlive() {
+  if (batchKeepAliveTimer) return;
+  batchKeepAliveTimer = setInterval(() => {
+    try {
+      chrome.runtime.getPlatformInfo(() => {});
+    } catch {
+      /* ignore */
+    }
+  }, 20000);
+}
+
+function stopBatchKeepAlive() {
+  if (batchKeepAliveTimer) {
+    clearInterval(batchKeepAliveTimer);
+    batchKeepAliveTimer = null;
+  }
+}
 
 function withWorkLock(task) {
   const run = workChain.then(task, task);
@@ -135,6 +155,9 @@ async function ensureWorkTab() {
 async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
+    if (batchCancelRequested && batchPromise) {
+      throw new Error('Captura em lote interrompida.');
+    }
     let tab;
     try {
       tab = await chrome.tabs.get(tabId);
@@ -172,6 +195,9 @@ async function sendToTab(tabId, message, timeoutMs = 5000) {
 async function waitForContentScript(tabId) {
   let lastError = null;
   for (let attempt = 0; attempt < 12; attempt += 1) {
+    if (batchCancelRequested && batchPromise) {
+      throw new Error('Captura em lote interrompida.');
+    }
     try {
       const response = await sendToTab(tabId, { type: 'PING' }, 2000);
       if (response && response.ok) return;
@@ -454,6 +480,8 @@ async function runContactBatch(maxProfiles = 25) {
     lastDetail: '',
     errors: [],
   };
+  batchCancelRequested = false;
+  startBatchKeepAlive();
   try {
     const limit = Math.max(1, Math.min(Number(maxProfiles) || 25, 100));
     const data = await apiRequest(`/linkedin/profile/contact/targets?limit=${limit}`);
@@ -524,6 +552,12 @@ async function runContactBatch(maxProfiles = 25) {
           (updated.length ? `Atualizado: ${updated.join(', ')}` : 'Nenhum dado novo');
       } catch (error) {
         const detail = String(error?.message || error);
+        if (/Captura em lote interrompida/i.test(detail)) {
+          state.canceled = true;
+          state.lastDetail = 'Parada solicitada pelo usuário.';
+          await setContactBatchState(state);
+          break;
+        }
         state.failed += 1;
         state.errors = [...state.errors.slice(-19), `${target.name}: ${detail}`];
         state.lastDetail = detail;
@@ -543,6 +577,7 @@ async function runContactBatch(maxProfiles = 25) {
     state.lastDetail = String(error?.message || error);
     state.errors = [...state.errors.slice(-19), state.lastDetail];
   } finally {
+    stopBatchKeepAlive();
     state.running = false;
     state.current = '';
     state.finishedAt = new Date().toISOString();
@@ -689,10 +724,18 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       if (batchPromise) {
         throw new Error('Já existe uma captura em lote em andamento.');
       }
+      batchCancelRequested = false;
       const pending = await chrome.storage.local.get({ contactBatchState: null });
       if (pending.contactBatchState?.running) {
         // A fresh service worker can safely replace a stale "running" marker.
-        await setContactBatchState({ ...pending.contactBatchState, running: false });
+        await setContactBatchState({
+          ...pending.contactBatchState,
+          running: false,
+          canceled: true,
+          current: '',
+          finishedAt: new Date().toISOString(),
+          lastDetail: 'Captura anterior substituída por uma nova execução.',
+        });
       }
       await chrome.storage.local.set({ batchStopRequested: false });
       const initialState = {
@@ -722,7 +765,26 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
   if (message.type === 'STOP_CONTACT_BATCH') {
     return respond(async () => {
+      batchCancelRequested = true;
       await chrome.storage.local.set({ batchStopRequested: true });
+      const stored = await chrome.storage.local.get({ contactBatchState: null });
+      if (stored.contactBatchState?.running && !batchPromise) {
+        // The service worker was restarted while a batch was marked as running;
+        // clear the stale state immediately so another capture can start.
+        await setContactBatchState({
+          ...stored.contactBatchState,
+          running: false,
+          canceled: true,
+          current: '',
+          finishedAt: new Date().toISOString(),
+          lastDetail: 'Captura interrompida pelo usuário.',
+        });
+      } else if (stored.contactBatchState?.running) {
+        await setContactBatchState({
+          ...stored.contactBatchState,
+          lastDetail: 'Parada solicitada; aguardando o perfil atual terminar...',
+        });
+      }
       return { stopping: true };
     });
   }
