@@ -236,3 +236,13 @@ h2 {
   color: #111827;
   font-weight: 600;
 }
+
+
+.batch-error {
+  color: #b91c1c;
+  overflow-wrap: anywhere;
+}
+
+.batch-error:empty {
+  display: none;
+}

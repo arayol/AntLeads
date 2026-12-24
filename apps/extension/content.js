@@ -583,7 +583,7 @@
       /contact details/i,
     ];
     const elements = Array.from(
-      document.querySelectorAll('a, button, [role="button"]')
+      document.querySelectorAll('a, button, [role="button"], [role="menuitem"]')
     );
     for (const element of elements) {
       if (!isVisible(element) || element.disabled) continue;
@@ -598,6 +598,21 @@
       }
     }
     return null;
+  }
+
+  async function openContactInfoTrigger() {
+    let trigger = findContactInfoTrigger();
+    if (trigger) return trigger;
+    const morePatterns = [/more actions/i, /mais ações/i, /^more$/i, /^mais$/i, /^mais opções$/i];
+    const more = findButton(morePatterns) || document.querySelector(
+      'button[aria-label*="More actions"], button[aria-label*="Mais ações"], button[aria-label*="More"], button[aria-label*="Mais"]'
+    );
+    if (more && isVisible(more) && !more.disabled) {
+      more.click();
+      await sleep(700);
+      trigger = findContactInfoTrigger();
+    }
+    return trigger;
   }
 
   function findContactInfoModal() {
@@ -755,7 +770,7 @@
       }, 8000);
       modal = overlayRoot || contactOverlayRoot();
     } else {
-      const trigger = findContactInfoTrigger();
+      const trigger = await openContactInfoTrigger();
       if (!trigger) {
         return {
           ok: false,

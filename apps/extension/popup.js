@@ -12,6 +12,7 @@ const els = {
   batchCard: document.getElementById('batch-card'),
   batchStatus: document.getElementById('batch-status'),
   batchDetail: document.getElementById('batch-detail'),
+  batchError: document.getElementById('batch-error'),
   stopBatch: document.getElementById('stop-batch'),
   contactCard: document.getElementById('contact-card'),
   contactLead: document.getElementById('contact-lead'),
@@ -304,7 +305,8 @@ function renderBatchState(state) {
     els.batchStatus.textContent = `Capturando ${progress}${
       state.current ? ` · Perfil atual: ${state.current}` : ''
     }`;
-    els.batchDetail.textContent = state.lastDetail ? `${counts} · ${state.lastDetail}` : counts;
+    els.batchDetail.textContent = counts;
+    els.batchError.textContent = state.lastDetail || '';
     els.stopBatch.hidden = false;
     els.captureBatch.disabled = true;
   } else {
@@ -312,6 +314,7 @@ function renderBatchState(state) {
       state.canceled ? 'Captura interrompida' : 'Captura concluída'
     } (${progress})`;
     els.batchDetail.textContent = counts;
+    els.batchError.textContent = state.lastDetail || '';
     els.stopBatch.hidden = true;
     els.captureBatch.disabled = false;
   }
