@@ -1555,15 +1555,36 @@
     mergeCurrent();
     const conversations = Array.from(all.values()).slice(0, limit);
     const unreadCount = conversations.filter((item) => item.unread).length;
+    const rawAnchors = Array.from(document.querySelectorAll('a[href*="/messaging/thread/"]'));
+    const invalidUrls = [];
+    for (const anchor of rawAnchors) {
+      if (threadUrlFromAnchor(anchor)) continue;
+      try {
+        invalidUrls.push(new URL(anchor.href, window.location.origin).pathname);
+      } catch {
+        /* ignore malformed href */
+      }
+    }
+    const currentContainer = container || findConversationListScrollContainer();
     return {
       conversations,
       debug: {
+        url: window.location.href,
         path: window.location.pathname,
         filter: unreadFilterActive ? 'unread' : null,
+        rawAnchors: rawAnchors.length,
+        validAnchors: rawAnchors.filter((anchor) => Boolean(threadUrlFromAnchor(anchor))).length,
+        invalidUrls: Array.from(new Set(invalidUrls)).slice(0, 8),
+        title: document.title,
+        textSample: textOf(document.body).slice(0, 240),
         totalSeen: all.size,
         unread: unreadCount,
         rounds,
-        hasScrollContainer: Boolean(container),
+        hasScrollContainer: Boolean(currentContainer),
+        containerClass: currentContainer?.className?.toString?.().slice(0, 160) || null,
+        scrollTop: currentContainer?.scrollTop ?? null,
+        clientHeight: currentContainer?.clientHeight ?? null,
+        scrollHeight: currentContainer?.scrollHeight ?? null,
       },
     };
   }

@@ -4,6 +4,7 @@ Authentication accepts either a logged-in uPlay Leads session (dashboard) or an 
 `adk_...` API key created with the `linkedin:read`/`linkedin:write` scopes (extension).
 """
 
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -35,6 +36,8 @@ from packages.core.schemas.linkedin import (
     LinkedInSyncRequest,
     LinkedInSyncResponse,
 )
+
+logger = logging.getLogger("antleads.linkedin")
 
 router = APIRouter(
     dependencies=[
@@ -112,6 +115,16 @@ async def sync_conversations(
     stage_changes = result.pop("_stage_changes", [])
     await db.commit()
     await linkedin_service.trigger_stage_tasks(db, stage_changes)
+    logger.info(
+        "linkedin sync: input_conversations=%d input_messages=%d created_conversations=%d "
+        "updated_conversations=%d created_messages=%d skipped_messages=%d",
+        len(payload.conversations),
+        sum(len(conversation.messages) for conversation in payload.conversations),
+        result.get("conversations_created", 0),
+        result.get("conversations_updated", 0),
+        result.get("messages_created", 0),
+        result.get("messages_skipped", 0),
+    )
     return LinkedInSyncResponse(**result)
 
 

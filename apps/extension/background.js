@@ -261,6 +261,7 @@ async function ensureWorkTab() {
 
 async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
   const started = Date.now();
+  let lastCurrent = '';
   while (Date.now() - started < timeoutMs) {
     if (batchCancelRequested && batchPromise) {
       throw new Error('Captura em lote interrompida.');
@@ -272,6 +273,7 @@ async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
       throw new Error('A aba de trabalho do LinkedIn foi fechada.');
     }
     const current = tab.url || tab.pendingUrl || '';
+    lastCurrent = current;
     if (
       current.includes('/login') ||
       current.includes('/authwall') ||
@@ -282,7 +284,9 @@ async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
     if (tab.status === 'complete' && isExpectedTabUrl(current, expectedUrl)) return tab;
     await sleep(500);
   }
-  throw new Error(`Tempo esgotado aguardando ${expectedUrl}`);
+  throw new Error(
+    `Tempo esgotado aguardando ${expectedUrl} (URL atual: ${lastCurrent || 'desconhecida'})`
+  );
 }
 
 async function navigateAndWait(tabId, url, timeoutMs = 30000) {
@@ -459,9 +463,13 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   const config = await getConfig();
   if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
   const limit = Math.max(1, Math.min(Number(maxConversations) || SYNC_MAX_CONVERSATIONS, 100));
+  const syncId = `sync-${Date.now().toString(36).slice(-5)}`;
   const tabId = await ensureWorkTab();
   const unreadUrl = 'https://www.linkedin.com/messaging/?filter=unread';
+  await addLog(`[${syncId}] Abrindo filtro de não lidas...`);
   await navigateAndWait(tabId, unreadUrl, 45000);
+  const openedTab = await chrome.tabs.get(tabId).catch(() => null);
+  await addLog(`[${syncId}] Página aberta: ${openedTab?.url || 'URL desconhecida'}`);
   let scan = { conversations: [], debug: {} };
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -480,15 +488,32 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
     if ((scan.conversations || []).length) break;
     await sleep(1500);
   }
+  const scanDebug = scan?.debug || {};
+  await addLog(
+    `[${syncId}] Scan: encontradas=${(scan?.conversations || []).length}, ` +
+      `vistas=${scanDebug.totalSeen ?? 0}, nãoLidas=${scanDebug.unread ?? 0}, ` +
+      `rolagens=${scanDebug.rounds ?? 0}, lista=${scanDebug.hasScrollContainer ? 'ok' : 'não'}, ` +
+      `rawAnchors=${scanDebug.rawAnchors ?? '?'}, válidos=${scanDebug.validAnchors ?? '?'}` +
+      `${scanDebug.containerClass ? `, container=${scanDebug.containerClass}` : ''}` +
+      `${scanDebug.scrollTop !== null && scanDebug.scrollTop !== undefined ? `, scroll=${scanDebug.scrollTop}/${scanDebug.clientHeight}/${scanDebug.scrollHeight}` : ''}`
+  );
+  if ((scanDebug.invalidUrls || []).length) {
+    await addLog(`[${syncId}] Links ignorados: ${scanDebug.invalidUrls.join(', ')}`);
+  }
+  if (scanDebug.error) {
+    await addLog(`[${syncId}] Erro no scan: ${scanDebug.error}`);
+  }
   const entries = scan?.conversations || [];
   const { selected, totalUnread, selectedUnread } = selectConversationsForSync(entries, limit);
   if (!entries.length) {
-    const debug = scan?.debug || {};
+    const debug = scanDebug;
     await addLog(
       `Nenhuma conversa não lida encontrada no filtro de Mensagens ` +
-        `(${debug.path || 'página desconhecida'}, vistas=${debug.totalSeen ?? 0}, ` +
-        `rolagens=${debug.rounds ?? 0}, lista=${debug.hasScrollContainer ? 'ok' : 'não'})` +
-        `${debug.error ? `: ${debug.error}` : ''}.`
+        `(${debug.url || debug.path || 'página desconhecida'}, vistas=${debug.totalSeen ?? 0}, ` +
+        `rolagens=${debug.rounds ?? 0}, lista=${debug.hasScrollContainer ? 'ok' : 'não'}, ` +
+        `rawAnchors=${debug.rawAnchors ?? '?'}, título="${debug.title || ''}", ` +
+        `texto="${debug.textSample || ''}"` +
+        `${debug.error ? `, erro=${debug.error}` : ''})`
     );
     await chrome.storage.local.set({ lastSyncAt: new Date().toISOString() });
     return {
@@ -511,23 +536,41 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   let totalConversations = 0;
   let totalMessages = 0;
   let unreadSynced = 0;
-  for (const entry of selected) {
+  for (let index = 0; index < selected.length; index += 1) {
+    const entry = selected[index];
+    const position = `${index + 1}/${selected.length}`;
     let synced = false;
     try {
+      await addLog(`[${syncId}] Thread ${position} abrindo: ${entry.url}`);
       await navigateAndWait(tabId, entry.url);
+      const openedThread = await chrome.tabs.get(tabId).catch(() => null);
       const payload = await sendToTab(tabId, { type: 'SYNC_CURRENT_THREAD' }, 60000);
-      if (payload && (payload.messages?.length || payload.participant_name)) {
+      const messageCount = payload?.messages?.length || 0;
+      await addLog(
+        `[${syncId}] Thread ${position} lida: nome="${payload?.participant_name || ''}", ` +
+          `grau=${payload?.connection_degree || '-'}, mensagens=${messageCount}, ` +
+          `url=${payload?.thread_url || openedThread?.url || '?'}`
+      );
+      if (payload && (messageCount || payload.participant_name)) {
         const result = await apiRequest('/linkedin/sync/conversations', {
           method: 'POST',
           body: { conversations: [payload] },
         });
-        totalConversations +=
+        const createdConversations =
           (result.conversations_created || 0) + (result.conversations_updated || 0);
+        totalConversations += createdConversations;
         totalMessages += result.messages_created || 0;
         synced = true;
+        await addLog(
+          `[${syncId}] Thread ${position} salva: conversas=${createdConversations}, ` +
+            `mensagensNovas=${result.messages_created || 0}, ` +
+            `ignoradas=${result.messages_skipped || 0}`
+        );
+      } else {
+        await addLog(`[${syncId}] Thread ${position} sem mensagens e sem nome; ignorada.`);
       }
     } catch (error) {
-      await addLog(`Conversa ignorada: ${error.message}`);
+      await addLog(`[${syncId}] Thread ${position} erro (${entry.url}): ${error.message}`);
     }
     if (synced && entry.unread) unreadSynced += 1;
     await sleep(1800 + Math.random() * 1600);
