@@ -11,7 +11,7 @@ SECRETS_DIR_REMOTE="${SECRETS_DIR_REMOTE:-/run/antleads/secrets}"
 ENC_FILE="secrets/${ENV_NAME}.enc.yaml"
 AGE_KEY="${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
 # Immutable image ID/digest of the release being deployed. Override only for a new release.
-RELEASE_IMAGE_DIGEST="${RELEASE_IMAGE_DIGEST:-sha256:fc712bb0a50f2f8e6bb251207b68fd8cc9f5a7622b21c260deb7e4cb4764c008}"
+RELEASE_IMAGE_DIGEST="${RELEASE_IMAGE_DIGEST:-sha256:77baad549ba8d813a8ca2f496ae208d5a9c40fe52420d79f580a025528398749}"
 COMPOSE_CONTAINERS=("antleads-test" "antleads-mcp-test")
 
 fail() { echo "deploy error: $*" >&2; exit 1; }
