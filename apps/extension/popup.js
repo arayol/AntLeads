@@ -60,7 +60,7 @@ function renderLogs(logs) {
     els.logs.appendChild(empty);
     return;
   }
-  for (const entry of logs.slice(0, 12)) {
+  for (const entry of logs.slice(0, 40)) {
     const row = document.createElement('div');
     row.className = 'log-entry';
     const time = document.createElement('span');

@@ -116,8 +116,9 @@ async def sync_conversations(
     await db.commit()
     await linkedin_service.trigger_stage_tasks(db, stage_changes)
     logger.info(
-        "linkedin sync: input_conversations=%d input_messages=%d created_conversations=%d "
+        "linkedin sync [%s]: input_conversations=%d input_messages=%d created_conversations=%d "
         "updated_conversations=%d created_messages=%d skipped_messages=%d",
+        payload.client_sync_id or "-",
         len(payload.conversations),
         sum(len(conversation.messages) for conversation in payload.conversations),
         result.get("conversations_created", 0),

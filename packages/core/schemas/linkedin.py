@@ -67,6 +67,7 @@ class LinkedInSyncRequest(BaseModel):
 
     conversations: list[LinkedInConversationSync] = Field(..., min_length=1, max_length=100)
     observed_at: datetime | None = None
+    client_sync_id: str | None = Field(default=None, max_length=64)
 
 
 class LinkedInSyncResponse(BaseModel):

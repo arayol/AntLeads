@@ -15,10 +15,10 @@ const DEFAULTS = {
   batchStopRequested: false,
   contactBatchState: null,
 };
-const MAX_LOG_ENTRIES = 30;
+const MAX_LOG_ENTRIES = 120;
 const SYNC_MAX_CONVERSATIONS = 25;
 const POLL_ALARM = 'antleads-poll';
-const AUTO_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+const AUTO_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 let workChain = Promise.resolve();
 let batchPromise = null;
@@ -554,7 +554,7 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
       if (payload && (messageCount || payload.participant_name)) {
         const result = await apiRequest('/linkedin/sync/conversations', {
           method: 'POST',
-          body: { conversations: [payload] },
+          body: { conversations: [payload], client_sync_id: syncId },
         });
         const createdConversations =
           (result.conversations_created || 0) + (result.conversations_updated || 0);

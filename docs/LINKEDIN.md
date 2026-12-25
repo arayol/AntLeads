@@ -214,7 +214,7 @@ Exemplo de `POST /actions` para mensagem:
    conectada e o navegador aberto.
 
 O alarme do Chrome consulta a fila a cada minuto. O `autoSync` do popup sincroniza até 10
-conversas a cada 15 minutos quando ativado.
+conversas a cada 6 horas quando ativado.
 
 ## Limitações conhecidas do MVP
 

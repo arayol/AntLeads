@@ -28,7 +28,7 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
   abrir Dados de contato e removidos das próximas execuções.
 - **Processar fila agora**: executa imediatamente a próxima ação aprovada/na fila. O alarme
   também consulta a fila a cada minuto.
-- **Sincronizar automaticamente**: a cada ~15 minutos sincroniza até 10 conversas.
+- **Sincronizar automaticamente**: a cada 6 horas sincroniza até 10 conversas.
 
 ## Arquivos
 
