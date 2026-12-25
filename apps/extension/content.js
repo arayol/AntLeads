@@ -1593,6 +1593,80 @@
     });
   }
 
+  function runMessengerDiagnostic(timeoutMs = 25000) {
+    return new Promise((resolve) => {
+      const requestId = `diag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+      let settled = false;
+      const finish = (result) => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', handler);
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const handler = (event) => {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (!data || data.source !== API_MESSAGE_SOURCE_NETWORK) return;
+        if (data.type !== 'MESSENGER_DIAGNOSTIC_RESULT') return;
+        if (String(data.requestId || '') !== requestId) return;
+        finish(data.result || null);
+      };
+      const timer = setTimeout(
+        () =>
+          finish({
+            ok: false,
+            status: 0,
+            count: 0,
+            unreadCount: 0,
+            nextCursor: null,
+            threadIds: [],
+            conversations: [],
+            error: 'Tempo esgotado no diagnóstico messengerConversations.',
+          }),
+        timeoutMs
+      );
+      window.addEventListener('message', handler);
+      try {
+        window.postMessage(
+          {
+            source: API_MESSAGE_SOURCE_CONTENT,
+            type: 'RUN_MESSENGER_DIAGNOSTIC',
+            requestId,
+          },
+          window.location.origin
+        );
+      } catch {
+        finish({
+          ok: false,
+          status: 0,
+          count: 0,
+          unreadCount: 0,
+          nextCursor: null,
+          threadIds: [],
+          conversations: [],
+          error: 'Não foi possível iniciar o diagnóstico messengerConversations.',
+        });
+      }
+    });
+  }
+
+  function summarizeMessengerDiagnostic(result) {
+    if (!result) return null;
+    return {
+      ok: Boolean(result.ok),
+      status: Number(result.status) || 0,
+      count: Number(result.count) || 0,
+      unreadCount: Number(result.unreadCount) || 0,
+      nextCursor:
+        typeof result.nextCursor === 'string' ? result.nextCursor.slice(0, 120) : null,
+      threadIds: Array.isArray(result.threadIds)
+        ? result.threadIds.slice(0, 25).map((id) => String(id).slice(0, 200))
+        : [],
+      error: result.error ? String(result.error).slice(0, 160) : null,
+    };
+  }
+
   function findLoadMoreConversationsButton() {
     const candidates = Array.from(document.querySelectorAll('button, [role="button"], a'));
     for (const element of candidates) {
@@ -1606,9 +1680,13 @@
     return null;
   }
 
-  async function scanConversationList(maxItems = CONVERSATION_SCAN_MAX_ITEMS) {
+  async function scanConversationList(
+    maxItems = CONVERSATION_SCAN_MAX_ITEMS,
+    options = {}
+  ) {
     const startedAt = Date.now();
     const limit = Math.max(1, Math.min(Number(maxItems) || CONVERSATION_SCAN_MAX_ITEMS, 1000));
+    const diagnosticEnabled = Boolean(options.diagnostic);
     const unreadFilterActive = /(?:^|[?&])filter=unread(?:&|$)/i.test(window.location.search);
     const all = new Map();
     const mergeApi = () => {
@@ -1648,8 +1726,21 @@
 
     await requestCapturedConversations();
     mergeApi();
+    let diagnosticSummary = null;
+    if (diagnosticEnabled) {
+      const diagnostic = await runMessengerDiagnostic();
+      diagnosticSummary = summarizeMessengerDiagnostic(diagnostic);
+      if (diagnostic && Array.isArray(diagnostic.conversations)) {
+        mergeApiCapturedState({ conversations: diagnostic.conversations });
+      }
+      mergeApi();
+    }
     let apiWaitRounds = 0;
-    while (apiCaptured.conversations.size === 0 && Date.now() - startedAt < 12000) {
+    while (
+      apiCaptured.conversations.size === 0 &&
+      all.size === 0 &&
+      Date.now() - startedAt < 12000
+    ) {
       apiWaitRounds += 1;
       await sleep(450);
       await requestCapturedConversations();
@@ -1779,6 +1870,7 @@
         apiResponses: apiMeta.responses || 0,
         apiOk: Boolean(apiMeta.ok),
         apiError: apiMeta.error || null,
+        apiDiagnostic: diagnosticSummary,
         apiWaitRounds,
         loadMoreClicks,
         rawAnchors: rawAnchors.length,
@@ -2109,7 +2201,9 @@
       return;
     }
     if (message.type === 'SCAN_CONVERSATION_LIST') {
-      scanConversationList(message.maxItems || CONVERSATION_SCAN_MAX_ITEMS)
+      scanConversationList(message.maxItems || CONVERSATION_SCAN_MAX_ITEMS, {
+        diagnostic: Boolean(message.diagnostic),
+      })
         .then(respond)
         .catch((error) =>
           respond({ ok: false, status: 'failed', detail: String(error?.message || error) })

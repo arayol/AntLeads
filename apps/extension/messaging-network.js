@@ -6,8 +6,10 @@
  * the user is already on `/messaging` and exposes only minimal conversation
  * metadata (thread URL, unread state, counts, timestamps) to `content.js`.
  *
- * It never issues network requests, never reads cookies or auth headers and never
- * exposes message bodies, tokens or CSRF values.
+ * During manual sync it can also run a single read-only diagnostic replay of the
+ * same `messengerConversations` URL captured from the page (dynamic queryId and
+ * mailbox URN), using `credentials: 'include'`. It never reads or logs cookies,
+ * CSRF tokens, auth headers, query strings or message bodies.
  */
 
 (() => {
@@ -24,6 +26,10 @@
       updatedAt: null,
     },
   };
+  let requestTemplate = null;
+  const templateWaiters = new Set();
+  const rawFetch =
+    typeof window.fetch === 'function' ? window.fetch.bind(window) : null;
 
   function nowIso() {
     return new Date().toISOString();
@@ -76,14 +82,14 @@
     return null;
   }
 
-  function findConversationElements(payload) {
+  function findConversationContainer(payload) {
     if (!payload || typeof payload !== 'object') return null;
     const direct = [
       payload?.data?.messengerConversationsBySearchCriteria,
       payload?.messengerConversationsBySearchCriteria,
     ];
     for (const container of direct) {
-      if (container && Array.isArray(container.elements)) return container.elements;
+      if (container && Array.isArray(container.elements)) return container;
     }
     const data = payload.data;
     if (data && typeof data === 'object') {
@@ -95,10 +101,15 @@
             typeof element.backendUrn === 'string' &&
             element.backendUrn.startsWith('urn:li:messagingThread:')
         );
-        if (looksLikeConversations) return value.elements;
+        if (looksLikeConversations) return value;
       }
     }
     return null;
+  }
+
+  function findConversationElements(payload) {
+    const container = findConversationContainer(payload);
+    return container ? container.elements : null;
   }
 
   function sanitizeConversation(element) {
@@ -132,10 +143,65 @@
     }
   }
 
+  function captureRequestTemplate(input) {
+    try {
+      const raw =
+        typeof input === 'string'
+          ? input
+          : input && typeof input.url === 'string'
+            ? input.url
+            : '';
+      if (!raw || !isConversationListRequest(raw)) return;
+      const url = new URL(raw, window.location.href);
+      url.hash = '';
+      requestTemplate = url.toString();
+      for (const resolve of Array.from(templateWaiters)) resolve(true);
+      templateWaiters.clear();
+    } catch {
+      /* ignore malformed request URL */
+    }
+  }
+
+  function waitForRequestTemplate(timeoutMs = 8000) {
+    if (requestTemplate) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        templateWaiters.delete(waiter);
+        resolve(value);
+      };
+      const waiter = () => finish(true);
+      const timer = setTimeout(() => finish(false), timeoutMs);
+      templateWaiters.add(waiter);
+    });
+  }
+
   function markRequestSeen() {
     state.meta.seenRequests += 1;
     state.meta.updatedAt = nowIso();
     broadcast();
+  }
+
+  function mergeConversations(conversations) {
+    for (const conversation of conversations) {
+      if (!conversation) continue;
+      const existing = state.conversations.get(conversation.url);
+      if (!existing) {
+        if (state.conversations.size >= MAX_CONVERSATIONS) continue;
+        state.conversations.set(conversation.url, { ...conversation });
+      } else {
+        existing.unread = existing.unread || conversation.unread;
+        existing.unread_count = Math.max(
+          existing.unread_count || 0,
+          conversation.unread_count || 0
+        );
+        existing.last_activity_at =
+          Math.max(existing.last_activity_at || 0, conversation.last_activity_at || 0) || null;
+      }
+    }
   }
 
   function handleError(error) {
@@ -153,28 +219,147 @@
       broadcast();
       return;
     }
-    let parsed = 0;
+    const conversations = [];
     for (const element of elements) {
       const conversation = sanitizeConversation(element);
-      if (!conversation) continue;
-      parsed += 1;
-      const existing = state.conversations.get(conversation.url);
-      if (!existing) {
-        if (state.conversations.size >= MAX_CONVERSATIONS) continue;
-        state.conversations.set(conversation.url, conversation);
-      } else {
-        existing.unread = existing.unread || conversation.unread;
-        existing.unread_count = Math.max(
-          existing.unread_count || 0,
-          conversation.unread_count || 0
-        );
-        existing.last_activity_at =
-          Math.max(existing.last_activity_at || 0, conversation.last_activity_at || 0) || null;
-      }
+      if (conversation) conversations.push(conversation);
     }
+    mergeConversations(conversations);
     state.meta.ok = true;
-    if (parsed > 0) state.meta.error = null;
+    if (conversations.length > 0) state.meta.error = null;
     broadcast();
+  }
+
+  function threadIdFromUrl(url) {
+    try {
+      const parsed = new URL(url);
+      const match = parsed.pathname.match(/^\/messaging\/thread\/([^/]+)\/?$/);
+      return match ? decodeURIComponent(match[1] || '') : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function runMessengerDiagnostic() {
+    if (!rawFetch) {
+      return {
+        ok: false,
+        status: 0,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: 'fetch indisponível na página.',
+      };
+    }
+    const templateReady = await waitForRequestTemplate(8000);
+    if (!templateReady || !requestTemplate) {
+      return {
+        ok: false,
+        status: 0,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: 'Requisição messengerConversations não observada na página.',
+      };
+    }
+    let response;
+    let abortTimer = null;
+    try {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      if (controller) {
+        abortTimer = setTimeout(() => controller.abort(), 12000);
+      }
+      response = await rawFetch(requestTemplate, {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+        signal: controller ? controller.signal : undefined,
+      });
+    } catch {
+      return {
+        ok: false,
+        status: 0,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: 'Falha de rede no diagnóstico messengerConversations.',
+      };
+    } finally {
+      if (abortTimer) clearTimeout(abortTimer);
+    }
+    const status = Number(response?.status) || 0;
+    if (!response || !response.ok) {
+      return {
+        ok: false,
+        status,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: status ? `HTTP ${status}` : 'Sem resposta do diagnóstico.',
+      };
+    }
+    let payload;
+    try {
+      payload = await response.json();
+    } catch {
+      return {
+        ok: false,
+        status,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: 'Resposta do diagnóstico não é JSON válido.',
+      };
+    }
+    const container = findConversationContainer(payload);
+    if (!container) {
+      return {
+        ok: false,
+        status,
+        count: 0,
+        unreadCount: 0,
+        nextCursor: null,
+        threadIds: [],
+        conversations: [],
+        error: 'Resposta sem lista de conversas reconhecível.',
+      };
+    }
+    const conversations = [];
+    const threadIds = [];
+    let unreadCount = 0;
+    for (const element of container.elements) {
+      const conversation = sanitizeConversation(element);
+      if (!conversation) continue;
+      conversations.push(conversation);
+      unreadCount += conversation.unread_count || 0;
+      const threadId = threadIdFromUrl(conversation.url);
+      if (threadId) threadIds.push(threadId);
+    }
+    const nextCursor =
+      typeof container?.metadata?.nextCursor === 'string'
+        ? container.metadata.nextCursor
+        : null;
+    mergeConversations(conversations);
+    broadcast();
+    return {
+      ok: true,
+      status,
+      count: conversations.length,
+      unreadCount,
+      nextCursor,
+      threadIds: threadIds.slice(0, 25),
+      conversations,
+    };
   }
 
   const originalFetch = window.fetch;
@@ -183,6 +368,7 @@
       if (!isConversationListRequest(input)) {
         return originalFetch.apply(this, arguments);
       }
+      captureRequestTemplate(input);
       markRequestSeen();
       const pending = originalFetch.apply(this, arguments);
       return pending.then((response) => {
@@ -208,14 +394,18 @@
     const originalSend = XHR.prototype.send;
     XHR.prototype.open = function patchedOpen(method, url) {
       try {
-        this.__uplayLeadsConversationRequest = isConversationListRequest(url);
+        const isTarget = isConversationListRequest(url);
+        this.__uplayLeadsConversationRequest = isTarget;
+        this.__uplayLeadsConversationRequestUrl = isTarget ? url : null;
       } catch {
         this.__uplayLeadsConversationRequest = false;
+        this.__uplayLeadsConversationRequestUrl = null;
       }
       return originalOpen.apply(this, arguments);
     };
     XHR.prototype.send = function patchedSend() {
       if (this.__uplayLeadsConversationRequest) {
+        captureRequestTemplate(this.__uplayLeadsConversationRequestUrl);
         markRequestSeen();
         this.addEventListener('load', () => {
           try {
@@ -244,14 +434,51 @@
     if (event.source !== window) return;
     const data = event.data;
     if (!data || data.source !== CONTENT_SOURCE) return;
-    if (data.type !== 'GET_CAPTURED_CONVERSATIONS') return;
-    try {
-      window.postMessage(
-        { source: NETWORK_SOURCE, type: 'CAPTURED_CONVERSATIONS', state: snapshot() },
-        window.location.origin
-      );
-    } catch {
-      /* ignore */
+    if (data.type === 'GET_CAPTURED_CONVERSATIONS') {
+      try {
+        window.postMessage(
+          { source: NETWORK_SOURCE, type: 'CAPTURED_CONVERSATIONS', state: snapshot() },
+          window.location.origin
+        );
+      } catch {
+        /* ignore */
+      }
+      return;
+    }
+    if (data.type === 'RUN_MESSENGER_DIAGNOSTIC') {
+      const requestId = data.requestId ? String(data.requestId) : '';
+      runMessengerDiagnostic()
+        .then((result) => {
+          window.postMessage(
+            {
+              source: NETWORK_SOURCE,
+              type: 'MESSENGER_DIAGNOSTIC_RESULT',
+              requestId,
+              result,
+            },
+            window.location.origin
+          );
+        })
+        .catch(() => {
+          window.postMessage(
+            {
+              source: NETWORK_SOURCE,
+              type: 'MESSENGER_DIAGNOSTIC_RESULT',
+              requestId,
+              result: {
+                ok: false,
+                status: 0,
+                count: 0,
+                unreadCount: 0,
+                nextCursor: null,
+                threadIds: [],
+                conversations: [],
+                error: 'Falha inesperada no diagnóstico.',
+              },
+            },
+            window.location.origin
+          );
+        });
     }
   });
 })();

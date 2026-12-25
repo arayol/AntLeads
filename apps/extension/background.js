@@ -464,10 +464,11 @@ function selectConversationsForSync(entries, limit) {
   };
 }
 
-async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
+async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, options = {}) {
   const config = await getConfig();
   if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
   const limit = Math.max(1, Math.min(Number(maxConversations) || SYNC_MAX_CONVERSATIONS, 100));
+  const diagnosticEnabled = Boolean(options.diagnostic);
   const syncId = `sync-${Date.now().toString(36).slice(-5)}`;
   const tabId = await ensureWorkTab();
   const unreadUrl = 'https://www.linkedin.com/messaging/?filter=unread';
@@ -480,7 +481,11 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
     try {
       const response = await sendToTab(
         tabId,
-        { type: 'SCAN_CONVERSATION_LIST', maxItems: 300 },
+        {
+          type: 'SCAN_CONVERSATION_LIST',
+          maxItems: 300,
+          diagnostic: diagnosticEnabled,
+        },
         45000
       );
       if (response) scan = response;
@@ -510,6 +515,17 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   }
   if (scanDebug.error) {
     await addLog(`[${syncId}] Erro no scan: ${scanDebug.error}`);
+  }
+  if (scanDebug.apiDiagnostic) {
+    const diag = scanDebug.apiDiagnostic;
+    const threadIds = Array.isArray(diag.threadIds) ? diag.threadIds.join(', ') : '';
+    await addLog(
+      `[${syncId}] Diagnóstico messengerConversations: status=${diag.status ?? 0}, ` +
+        `ok=${diag.ok ? 'sim' : 'não'}, conversas=${diag.count ?? 0}, ` +
+        `unreadCount=${diag.unreadCount ?? 0}, nextCursor=${diag.nextCursor ?? 'null'}` +
+        `${threadIds ? `, threads=[${threadIds}]` : ''}` +
+        `${diag.error ? `, erro=${diag.error}` : ''}`
+    );
   }
   const entries = scan?.conversations || [];
   const { selected, totalUnread, selectedUnread } = selectConversationsForSync(entries, limit);
@@ -949,7 +965,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (Date.now() - last > AUTO_SYNC_INTERVAL_MS) {
       await withWorkLock(async () => {
         try {
-          await syncConversations(10);
+          await syncConversations(10, { diagnostic: false });
         } catch (error) {
           await addLog(`Auto-sync falhou: ${error.message}`);
         }
@@ -1023,7 +1039,9 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (message.type === 'SYNC_NOW') {
     return respond(async () => {
       const result = await withWorkLock(() =>
-        syncConversations(message.maxConversations || SYNC_MAX_CONVERSATIONS)
+        syncConversations(message.maxConversations || SYNC_MAX_CONVERSATIONS, {
+          diagnostic: true,
+        })
       );
       return { result };
     });
