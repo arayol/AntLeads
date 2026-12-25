@@ -636,7 +636,11 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, opti
 async function captureSearchResults() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (!tab || !tab.id || !tab.url || !tab.url.includes('linkedin.com/search')) {
-    throw new Error('Abra a busca de pessoas do LinkedIn na aba ativa antes de capturar.');
+    throw new Error(
+      'Abra a página de busca de pessoas do LinkedIn ' +
+        '(linkedin.com/search/results/people) na aba ativa antes de capturar. ' +
+        'No popup, use o botão “Abrir busca de pessoas do LinkedIn”.'
+    );
   }
   let extraction;
   try {

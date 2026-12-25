@@ -1523,6 +1523,46 @@ async def list_actions(
     return list(result.scalars().all())
 
 
+def _is_new_accepted_lead(lead: LeadORM) -> bool:
+    tags = {str(tag) for tag in (lead.tags or [])}
+    if "conexao-aceita" in tags:
+        return True
+    if "convite-enviado" not in tags:
+        return False
+    info = lead.contact_info or {}
+    return normalize_connection_degree(info.get("linkedin_degree")) == DEGREE_FIRST
+
+
+def serialize_new_lead(lead: LeadORM) -> dict:
+    info = lead.contact_info or {}
+    return {
+        "id": str(lead.id),
+        "name": lead.name,
+        "linkedin_url": info.get("linkedin"),
+        "connection_degree": normalize_connection_degree(info.get("linkedin_degree")),
+        "title": info.get("title"),
+        "company": info.get("company"),
+        "city": info.get("city"),
+        "email": info.get("email"),
+        "phone": info.get("phone"),
+        "stage": _value(lead.stage),
+        "source": _value(lead.source),
+        "tags": list(lead.tags or []),
+        "connected_at": info.get("linkedin_connected_at"),
+        "created_at": _iso(lead.created_at),
+        "updated_at": _iso(lead.updated_at),
+    }
+
+
+async def list_new_leads(
+    db: AsyncSession, user: UserORM, *, limit: int = 100
+) -> list[LeadORM]:
+    """Leads whose invite was accepted (tag conexao-aceita or invited + 1st degree)."""
+    result = await db.execute(select(LeadORM).order_by(LeadORM.updated_at.desc()))
+    accepted = [lead for lead in result.scalars().all() if _is_new_accepted_lead(lead)]
+    return accepted[: max(1, min(limit, 200))]
+
+
 def serialize_candidate(candidate: LinkedInCandidateORM) -> dict:
     return {
         "id": str(candidate.id),
@@ -1714,6 +1754,7 @@ async def get_status(db: AsyncSession, user: UserORM) -> dict:
         .group_by(LinkedInActionORM.status)
     )
     leads = await db.execute(select(func.count()).select_from(LeadORM))
+    new_leads = await list_new_leads(db, user, limit=200)
     counts = {status: int(count) for status, count in action_counts.all()}
     return {
         "settings": serialize_settings(settings),
@@ -1722,6 +1763,7 @@ async def get_status(db: AsyncSession, user: UserORM) -> dict:
         ),
         "conversations": int(conversations.scalar_one() or 0),
         "new_candidates": int(candidates.scalar_one() or 0),
+        "new_leads": len(new_leads),
         "actions": counts,
         "leads": int(leads.scalar_one() or 0),
     }

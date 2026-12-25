@@ -240,6 +240,19 @@ async def complete_action(
     return linkedin_service.serialize_action(action)
 
 
+@router.get("/new-leads")
+async def list_new_leads(
+    limit: int = Query(100, ge=1, le=200),
+    user: UserORM = Depends(get_linkedin_reader),
+    db: AsyncSession = Depends(get_db),
+):
+    leads = await linkedin_service.list_new_leads(db, user, limit=limit)
+    return {
+        "leads": [linkedin_service.serialize_new_lead(lead) for lead in leads],
+        "total": len(leads),
+    }
+
+
 @router.get("/discoveries")
 async def list_discoveries(
     status: str | None = Query("new"),

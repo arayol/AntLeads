@@ -15,11 +15,21 @@ import type {
   LinkedInAction,
   LinkedInActionCreatePayload,
   LinkedInCandidate,
+  LinkedInNewLead,
   LinkedInSettings,
 } from '../types'
 import '../linkedin.css'
 
-type Tab = 'conversations' | 'actions' | 'discoveries' | 'settings'
+type Tab = 'conversations' | 'actions' | 'new-leads' | 'discoveries' | 'settings'
+
+const STAGE_LABELS: Record<string, string> = {
+  new: 'Novo',
+  contacted: 'Contatado',
+  qualified: 'Qualificado',
+  proposal: 'Proposta',
+  won: 'Ganho',
+  lost: 'Perdido',
+}
 
 const ACTION_STATUS_LABELS: Record<string, string> = {
   pending_approval: 'Aguardando aprovação',
@@ -112,6 +122,11 @@ export default function LinkedInPage() {
     queryFn: () => linkedinApi.listActions(),
     refetchInterval: 5000,
   })
+  const newLeadsQuery = useQuery({
+    queryKey: ['linkedin-new-leads'],
+    queryFn: () => linkedinApi.listNewLeads(),
+    refetchInterval: 15000,
+  })
   const discoveriesQuery = useQuery({
     queryKey: ['linkedin-discoveries'],
     queryFn: () => linkedinApi.listDiscoveries(),
@@ -132,6 +147,7 @@ export default function LinkedInPage() {
     queryClient.invalidateQueries({ queryKey: ['linkedin-conversations'] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-conversation', selectedId] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-actions'] })
+    queryClient.invalidateQueries({ queryKey: ['linkedin-new-leads'] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-discoveries'] })
     queryClient.invalidateQueries({ queryKey: ['leads'] })
   }
@@ -334,8 +350,8 @@ export default function LinkedInPage() {
           <span>Conversas</span>
         </div>
         <div className="ln-stat">
-          <strong>{status?.new_candidates ?? 0}</strong>
-          <span>Novos perfis</span>
+          <strong>{status?.new_leads ?? 0}</strong>
+          <span>Novos leads</span>
         </div>
         <div className="ln-stat">
           <strong>{status?.actions?.pending_approval ?? 0}</strong>
@@ -369,7 +385,8 @@ export default function LinkedInPage() {
           [
             ['conversations', 'Conversas'],
             ['actions', 'Fila de ações'],
-            ['discoveries', 'Novos leads'],
+            ['new-leads', 'Novos leads'],
+            ['discoveries', 'Perfis da busca'],
             ['settings', 'Configuração'],
           ] as [Tab, string][]
         ).map(([key, label]) => (
@@ -622,12 +639,79 @@ export default function LinkedInPage() {
         </div>
       )}
 
+      {tab === 'new-leads' && (
+        <div className="ln-card">
+          <div className="ln-card-title">Novos leads — convites aceitos</div>
+          <p className="ln-hint">
+            Leads que aceitaram o convite de conexão (passaram a 1º grau ou receberam a tag
+            “conexao-aceita” pela verificação de perfil, sincronização de conversas ou captura
+            de dados de contato).
+          </p>
+          <div className="ln-table-wrap">
+            <table className="ln-table">
+              <thead>
+                <tr>
+                  <th>Lead</th>
+                  <th>Cargo/empresa</th>
+                  <th>Etapa</th>
+                  <th>Conexão</th>
+                  <th>Atualizado</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(newLeadsQuery.data || []).map((lead: LinkedInNewLead) => (
+                  <tr key={lead.id}>
+                    <td>
+                      {lead.linkedin_url ? (
+                        <a
+                          href={lead.linkedin_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="ln-link"
+                        >
+                          {lead.name}
+                        </a>
+                      ) : (
+                        lead.name
+                      )}
+                    </td>
+                    <td>
+                      {lead.title || '—'}
+                      {lead.company ? ` · ${lead.company}` : ''}
+                      {lead.city ? ` · ${lead.city}` : ''}
+                    </td>
+                    <td>
+                      <span className="ln-badge ln-badge-ok">
+                        {STAGE_LABELS[lead.stage || ''] || lead.stage || '—'}
+                      </span>
+                    </td>
+                    <td>
+                      {degreeLabel(lead.connection_degree)}
+                      {lead.connected_at ? ` · ${lead.connected_at}` : ''}
+                    </td>
+                    <td>{formatDateTime(lead.updated_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!newLeadsQuery.isLoading && (newLeadsQuery.data || []).length === 0 && (
+            <p className="ln-muted">
+              Nenhum lead novo por aceite de convite ainda. Convide perfis pela aba “Perfis da
+              busca” e use “Verificar conexão” ou sincronize as conversas para detectar o aceite.
+            </p>
+          )}
+        </div>
+      )}
+
       {tab === 'discoveries' && (
         <div className="ln-card">
           <div className="ln-card-title">Perfis descobertos na busca do LinkedIn</div>
           <p className="ln-hint">
-            Abra a busca de pessoas no LinkedIn, use a extensão em “Capturar busca” e importe ou
-            convide os perfis abaixo. Convites são enviados pelo seu navegador logado.
+            Esta aba é para prospectar novas pessoas: no LinkedIn, abra a busca de pessoas
+            (linkedin.com/search/results/people), deixe essa aba ativa e use “Capturar perfis
+            da busca” no popup. Depois importe ou convide os perfis abaixo. Convites são
+            enviados pelo seu navegador logado.
           </p>
           <div className="ln-table-wrap">
             <table className="ln-table">
@@ -850,8 +934,10 @@ export default function LinkedInPage() {
                 acima.
               </li>
               <li>
-                No LinkedIn, abra Mensagens e use “Sincronizar conversas”; para novos leads,
-                abra uma busca de pessoas e use “Capturar busca”.
+                No LinkedIn, abra Mensagens e use “Sincronizar conversas”. Para prospectar
+                novos perfis, abra a busca de pessoas do LinkedIn
+                (linkedin.com/search/results/people) na aba ativa e use “Capturar perfis da
+                busca” no popup.
               </li>
             </ol>
             <p className="ln-hint">

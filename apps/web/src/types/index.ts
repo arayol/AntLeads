@@ -240,8 +240,27 @@ export interface LinkedInStatus {
   connected: boolean
   conversations: number
   new_candidates: number
+  new_leads: number
   actions: Record<string, number>
   leads: number
+}
+
+export interface LinkedInNewLead {
+  id: string
+  name: string
+  linkedin_url?: string | null
+  connection_degree?: string | null
+  title?: string | null
+  company?: string | null
+  city?: string | null
+  email?: string | null
+  phone?: string | null
+  stage?: string | null
+  source?: string | null
+  tags: string[]
+  connected_at?: string | null
+  created_at?: string | null
+  updated_at?: string | null
 }
 
 export interface LinkedInMessage {

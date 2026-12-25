@@ -17,8 +17,10 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
   segundo plano, descobre as threads não lidas pelos metadados da lista que o próprio
   LinkedIn carrega na página, abre cada thread para ler o DOM e envia os snapshots ao uPlay
   Leads. O backend deduplica.
-- **Capturar busca**: leia a aba ativa de busca de pessoas do LinkedIn e envia os perfis
-  para a aba “Novos leads” do uPlay Leads.
+- **Capturar perfis da busca**: leia a aba ativa de busca de pessoas do LinkedIn
+  (`linkedin.com/search/results/people`) e envia os perfis para a aba “Perfis da busca”
+  do uPlay Leads. O botão “Abrir busca de pessoas do LinkedIn” abre essa página; a aba
+  “Novos leads” é reservada para convites aceitos detectados como 1º grau.
 - **Capturar dados do perfil**: com um perfil do LinkedIn aberto na aba ativa, lê a janela
   “Dados de contato” e envia e-mail, telefone, sites, endereço, aniversário e data de
   conexão visíveis para o uPlay Leads.

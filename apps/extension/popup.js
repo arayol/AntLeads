@@ -7,6 +7,7 @@ const els = {
   openAntleads: document.getElementById('open-antleads'),
   sync: document.getElementById('sync'),
   capture: document.getElementById('capture'),
+  openSearch: document.getElementById('open-search'),
   captureContact: document.getElementById('capture-contact'),
   captureBatch: document.getElementById('capture-batch'),
   batchCard: document.getElementById('batch-card'),
@@ -218,6 +219,13 @@ els.sync.addEventListener('click', async () => {
     showMessage(message, 'success');
     await refreshState();
     await refreshRemoteStatus();
+  });
+});
+
+els.openSearch.addEventListener('click', async () => {
+  await chrome.tabs.create({
+    url: 'https://www.linkedin.com/search/results/people/',
+    active: true,
   });
 });
 

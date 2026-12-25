@@ -14,6 +14,7 @@ import type {
   LinkedInActionCreatePayload,
   LinkedInCandidate,
   LinkedInConversation,
+  LinkedInNewLead,
   LinkedInSettings,
   LinkedInStatus,
 } from '../types'
@@ -520,6 +521,11 @@ export const linkedinApi = {
   cancelAction: async (id: string) => {
     const { data } = await api.post<LinkedInAction>(`/linkedin/actions/${id}/cancel`)
     return data
+  },
+
+  listNewLeads: async () => {
+    const { data } = await api.get<{ leads: LinkedInNewLead[] }>('/linkedin/new-leads')
+    return data.leads
   },
 
   listDiscoveries: async (params?: { status?: string }) => {

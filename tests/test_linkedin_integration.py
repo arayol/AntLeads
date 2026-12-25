@@ -352,6 +352,63 @@ async def test_unknown_thread_key_is_stable_without_thread_or_participant_url(db
 
 
 @pytest.mark.asyncio
+async def test_list_new_leads_returns_only_accepted_connections_and_counts_status(db):
+    user = await _user(db)
+    accepted_tag = LeadORM(
+        name="Accepted Tag",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.CONTACTED,
+        tags=["conexao-aceita"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/accepted-tag",
+            "linkedin_degree": "1st",
+            "linkedin_connected_at": "2026-12-24",
+        },
+    )
+    invited_accepted = LeadORM(
+        name="Invited Accepted",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.NEW,
+        tags=["convite-enviado"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/invited-accepted",
+            "linkedin_degree": "1st",
+        },
+    )
+    invited_pending = LeadORM(
+        name="Invited Pending",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.NEW,
+        tags=["convite-enviado"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/invited-pending",
+            "linkedin_degree": "2nd",
+        },
+    )
+    regular_first = LeadORM(
+        name="Regular First",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.NEW,
+        tags=["linkedin"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/regular-first",
+            "linkedin_degree": "1st",
+        },
+    )
+    db.add_all([accepted_tag, invited_accepted, invited_pending, regular_first])
+    await db.flush()
+    leads = await service.list_new_leads(db, user)
+    assert {lead.name for lead in leads} == {"Accepted Tag", "Invited Accepted"}
+    serialized = [service.serialize_new_lead(lead) for lead in leads]
+    accepted_payload = next(item for item in serialized if item["name"] == "Accepted Tag")
+    assert accepted_payload["stage"] == "contacted"
+    assert accepted_payload["connection_degree"] == "1st"
+    assert accepted_payload["connected_at"] == "2026-12-24"
+    status = await service.get_status(db, user)
+    assert status["new_leads"] == 2
+
+
+@pytest.mark.asyncio
 async def test_linkedin_backfill_plan_filters_and_apply_baselines_without_touches(db):
     user = await _user(db)
 

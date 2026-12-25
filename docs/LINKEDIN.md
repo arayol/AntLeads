@@ -108,14 +108,16 @@ manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
 5. O backend grava a mensagem enviada, o toque e a etapa. Um sync posterior da mesma
    mensagem é deduplicado.
 
-### 3. Novos leads na busca do LinkedIn
+### 3. Perfis da busca no LinkedIn
 
-1. O usuário faz a busca de pessoas normalmente no LinkedIn (usa a sessão dele).
-2. No popup, “Capturar busca” lê os cartões de resultado da aba ativa.
+1. O usuário faz a busca de pessoas normalmente no LinkedIn
+   (`linkedin.com/search/results/people`) e mantém essa aba ativa.
+2. No popup, “Capturar perfis da busca” lê os cartões de resultado da aba ativa; o botão
+   “Abrir busca de pessoas do LinkedIn” abre a página correta.
 3. O backend deduplica por URL de perfil:
    - já é lead → apenas atualiza o grau de conexão;
    - já é candidato → atualiza head/title/local;
-   - novo → entra na aba “Novos leads” como candidato.
+   - novo → entra na aba “Perfis da busca” como candidato.
 4. O usuário pode importar, dispensar ou convidar. “Convidar” importa o perfil como lead
    e coloca um convite na fila da extensão.
 
@@ -150,6 +152,9 @@ manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
 - Nota opcional limitada a 300 caracteres.
 - Concluído com sucesso → toque “Convite de conexão enviado”, tag `convite-enviado` e
   etapa `new → contacted`.
+- Aceite detectado (grau passa a `1st` via verificação, sincronização de conversa ou captura
+  de dados do perfil) → tag `conexao-aceita` e o lead aparece na aba **Novos leads** do
+  `/linkedin` (`GET /linkedin/new-leads`).
 - Limite diário padrão: 10 convites.
 
 ## Guardas e segurança
@@ -190,7 +195,8 @@ Prefixo: `/api/v1/linkedin`. Aceita sessão do dashboard ou `Authorization: Bear
 | POST | `/actions/{id}/cancel` | linkedin:write | Cancela ação pendente/na fila |
 | POST | `/actions/{id}/claim` | linkedin:write | Extensão reivindica a próxima ação |
 | POST | `/actions/{id}/complete` | linkedin:write | Extensão reporta resultado |
-| GET | `/discoveries` | linkedin:read | Perfis descobertos |
+| GET | `/new-leads` | linkedin:read | Leads que aceitaram convite (tag `conexao-aceita` ou convite enviado + 1º grau) |
+| GET | `/discoveries` | linkedin:read | Perfis descobertos na busca |
 | POST | `/discoveries` | linkedin:write | Captura perfis da busca |
 | POST | `/discoveries/{id}/import` | linkedin:write | Importa como lead |
 | POST | `/discoveries/{id}/dismiss` | linkedin:write | Dispensa perfil |
@@ -229,8 +235,9 @@ Exemplo de `POST /actions` para mensagem:
 6. **Sincronize**: abra o LinkedIn em Mensagens e clique em “Sincronizar conversas” no
    popup. A extensão usa uma aba de trabalho em segundo plano e pode ser fechada pelo
    usuário normalmente.
-7. **Capture novos leads**: faça uma busca de pessoas no LinkedIn, deixe a aba ativa e
-   clique em “Capturar busca”.
+7. **Capture perfis da busca**: faça uma busca de pessoas no LinkedIn
+   (`linkedin.com/search/results/people`), deixe a aba ativa e clique em “Capturar perfis
+   da busca” no popup (ou use “Abrir busca de pessoas do LinkedIn” primeiro).
 8. **Envie**: use a tela `/linkedin` (ou deixe ações na fila). A extensão precisa estar
    conectada e o navegador aberto.
 
