@@ -1,7 +1,9 @@
 /* uPlay Leads LinkedIn Bridge content script.
  * Runs inside the user's logged-in LinkedIn tab. It never stores credentials and never
- * calls LinkedIn APIs directly; it only reads the visible DOM and clicks the same controls
- * a human would use. Every outbound action still requires backend approval/claim.
+ * calls LinkedIn APIs directly; it only reads the visible DOM, reads conversation list
+ * metadata that LinkedIn itself loads on the Messaging page (via messaging-network.js)
+ * and clicks the same controls a human would use. Every outbound action still requires
+ * backend approval/claim.
  */
 
 (() => {
@@ -41,6 +43,13 @@
   const CONVERSATION_SCAN_TIMEOUT_MS = 30000;
   const CONVERSATION_SCAN_WAIT_MS = 900;
   const UNREAD_PATTERN = /unread|não[\s_-]?lid[ao]s?|nao[\s_-]?lid[ao]s?|no[\s_-]?leíd[ao]s?|sin[\s_-]?leer/i;
+  const API_MESSAGE_SOURCE_CONTENT = 'uplay-leads-content';
+  const API_MESSAGE_SOURCE_NETWORK = 'uplay-leads-network';
+  const LOAD_MORE_CONVERSATIONS_PATTERNS = [
+    /carregar mais conversas/i,
+    /ver mais conversas/i,
+    /load more conversations/i,
+  ];
   const LOAD_OLDER_MESSAGE_PATTERNS = [
     /carregar mensagens anteriores/i,
     /ver mensagens anteriores/i,
@@ -1470,12 +1479,157 @@
     return null;
   }
 
+  const apiCaptured = {
+    conversations: new Map(),
+    meta: {
+      seenRequests: 0,
+      responses: 0,
+      ok: false,
+      error: null,
+      updatedAt: null,
+    },
+  };
+
+  function normalizeApiThreadUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.origin);
+      if (url.protocol !== 'https:') return null;
+      if (url.hostname !== 'www.linkedin.com' && url.hostname !== 'linkedin.com') return null;
+      const match = url.pathname.match(/^\/messaging\/thread\/([^/]+)\/?$/);
+      if (!match) return null;
+      const threadId = decodeURIComponent(match[1] || '').trim();
+      if (!threadId || /^(new|create|compose)$/i.test(threadId)) return null;
+      return `https://www.linkedin.com${url.pathname.replace(/\/+$/, '')}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function mergeApiCapturedState(state) {
+    if (!state || typeof state !== 'object') return apiCaptured.conversations.size;
+    if (Array.isArray(state.conversations)) {
+      for (const raw of state.conversations) {
+        if (!raw || typeof raw !== 'object') continue;
+        const url = normalizeApiThreadUrl(raw.url);
+        if (!url) continue;
+        const unreadCount = Math.max(0, Number(raw.unread_count) || 0);
+        const normalized = {
+          url,
+          unread: Boolean(raw.unread) || unreadCount > 0,
+          unread_count: unreadCount,
+          last_activity_at: Number(raw.last_activity_at) || null,
+        };
+        const existing = apiCaptured.conversations.get(url);
+        if (!existing) {
+          apiCaptured.conversations.set(url, normalized);
+        } else {
+          existing.unread = existing.unread || normalized.unread;
+          existing.unread_count = Math.max(
+            existing.unread_count || 0,
+            normalized.unread_count || 0
+          );
+          existing.last_activity_at =
+            Math.max(existing.last_activity_at || 0, normalized.last_activity_at || 0) || null;
+        }
+      }
+    }
+    if (state.meta && typeof state.meta === 'object') {
+      const incoming = state.meta;
+      apiCaptured.meta = {
+        seenRequests: Math.max(
+          apiCaptured.meta.seenRequests || 0,
+          Number(incoming.seenRequests) || 0
+        ),
+        responses: Math.max(apiCaptured.meta.responses || 0, Number(incoming.responses) || 0),
+        ok: Boolean(apiCaptured.meta.ok || incoming.ok),
+        error: incoming.error
+          ? String(incoming.error).slice(0, 160)
+          : incoming.ok
+            ? null
+            : apiCaptured.meta.error,
+        updatedAt: incoming.updatedAt || apiCaptured.meta.updatedAt,
+      };
+    }
+    return apiCaptured.conversations.size;
+  }
+
+  window.addEventListener('message', (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.source !== API_MESSAGE_SOURCE_NETWORK) return;
+    if (data.type !== 'CAPTURED_CONVERSATIONS') return;
+    mergeApiCapturedState(data.state);
+  });
+
+  function requestCapturedConversations(timeoutMs = 350) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.removeEventListener('message', handler);
+        clearTimeout(timer);
+        resolve(apiCaptured.conversations.size);
+      };
+      const handler = (event) => {
+        if (event.source !== window) return;
+        const data = event.data;
+        if (!data || data.source !== API_MESSAGE_SOURCE_NETWORK) return;
+        if (data.type !== 'CAPTURED_CONVERSATIONS') return;
+        mergeApiCapturedState(data.state);
+        finish();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      window.addEventListener('message', handler);
+      try {
+        window.postMessage(
+          { source: API_MESSAGE_SOURCE_CONTENT, type: 'GET_CAPTURED_CONVERSATIONS' },
+          window.location.origin
+        );
+      } catch {
+        finish();
+      }
+    });
+  }
+
+  function findLoadMoreConversationsButton() {
+    const candidates = Array.from(document.querySelectorAll('button, [role="button"], a'));
+    for (const element of candidates) {
+      if (!isVisible(element)) continue;
+      const text = textOf(element);
+      if (!text || text.length > 80) continue;
+      if (LOAD_MORE_CONVERSATIONS_PATTERNS.some((pattern) => pattern.test(text))) {
+        return element;
+      }
+    }
+    return null;
+  }
+
   async function scanConversationList(maxItems = CONVERSATION_SCAN_MAX_ITEMS) {
     const startedAt = Date.now();
     const limit = Math.max(1, Math.min(Number(maxItems) || CONVERSATION_SCAN_MAX_ITEMS, 1000));
     const unreadFilterActive = /(?:^|[?&])filter=unread(?:&|$)/i.test(window.location.search);
     const all = new Map();
-    const mergeCurrent = () => {
+    const mergeApi = () => {
+      for (const [url, entry] of apiCaptured.conversations.entries()) {
+        const normalized = unreadFilterActive
+          ? { ...entry, url, unread: true, unread_count: entry.unread_count || 1 }
+          : { ...entry, url };
+        const existing = all.get(url);
+        if (!existing) {
+          all.set(url, normalized);
+        } else {
+          existing.unread = existing.unread || normalized.unread;
+          existing.unread_count = Math.max(
+            existing.unread_count || 0,
+            normalized.unread_count || 0
+          );
+        }
+      }
+      return all.size;
+    };
+    const mergeDom = () => {
       for (const [url, entry] of extractConversationEntriesFromDom().entries()) {
         const normalized = unreadFilterActive ? { ...entry, unread: true } : entry;
         const existing = all.get(url);
@@ -1492,67 +1646,109 @@
       return all.size;
     };
 
-    await waitFor(() => {
-      for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
-        if (threadUrlFromAnchor(anchor)) return true;
-      }
-      return false;
-    }, 8000);
-    mergeCurrent();
-    const container = findConversationListScrollContainer();
+    await requestCapturedConversations();
+    mergeApi();
+    let apiWaitRounds = 0;
+    while (apiCaptured.conversations.size === 0 && Date.now() - startedAt < 12000) {
+      apiWaitRounds += 1;
+      await sleep(450);
+      await requestCapturedConversations();
+    }
+    mergeApi();
+
+    let loadMoreClicks = 0;
+    while (
+      apiCaptured.conversations.size > 0 &&
+      all.size < limit &&
+      loadMoreClicks < 5 &&
+      Date.now() - startedAt < CONVERSATION_SCAN_TIMEOUT_MS
+    ) {
+      const button = findLoadMoreConversationsButton();
+      if (!button) break;
+      const beforeSize = all.size;
+      const beforeResponses = apiCaptured.meta.responses || 0;
+      button.click();
+      loadMoreClicks += 1;
+      const outcome = await waitFor(() => {
+        const size = mergeApi();
+        if (size > beforeSize) return 'grew';
+        if ((apiCaptured.meta.responses || 0) > beforeResponses) return 'done';
+        return null;
+      }, 6000, 300);
+      mergeApi();
+      if (outcome !== 'grew') break;
+      await sleep(600);
+    }
+
+    let container = null;
     let rounds = 0;
-    if (container) {
-      const originalScrollTop = container.scrollTop;
-      const setScrollTop = (value) => {
-        container.scrollTop = value;
-        container.dispatchEvent(new Event('scroll', { bubbles: true }));
-      };
-      if (container.scrollTop > 0) {
-        setScrollTop(0);
-        await sleep(500);
-        mergeCurrent();
-      }
-      let stagnantRounds = 0;
-      while (
-        rounds < CONVERSATION_SCAN_MAX_ROUNDS &&
-        all.size < limit &&
-        Date.now() - startedAt < CONVERSATION_SCAN_TIMEOUT_MS
-      ) {
-        const beforeSize = all.size;
-        const beforeTop = container.scrollTop;
-        const beforeHeight = container.scrollHeight;
-        const step = Math.max(160, Math.floor(container.clientHeight * 0.75));
-        setScrollTop(Math.min(container.scrollHeight, container.scrollTop + step));
-        let contentChanged = false;
-        const waitStarted = Date.now();
-        while (Date.now() - waitStarted < CONVERSATION_SCAN_WAIT_MS) {
-          await sleep(220);
-          const nowSize = mergeCurrent();
-          if (nowSize > beforeSize || container.scrollHeight > beforeHeight + 5) {
-            contentChanged = true;
-            break;
+    if (!all.size) {
+      await waitFor(() => {
+        for (const anchor of document.querySelectorAll('a[href*="/messaging/thread/"]')) {
+          if (threadUrlFromAnchor(anchor)) return true;
+        }
+        return false;
+      }, 8000);
+      mergeDom();
+      const domContainer = findConversationListScrollContainer();
+      container = domContainer;
+      if (domContainer) {
+        const originalScrollTop = domContainer.scrollTop;
+        const setScrollTop = (value) => {
+          domContainer.scrollTop = value;
+          domContainer.dispatchEvent(new Event('scroll', { bubbles: true }));
+        };
+        if (domContainer.scrollTop > 0) {
+          setScrollTop(0);
+          await sleep(500);
+          mergeDom();
+        }
+        let stagnantRounds = 0;
+        while (
+          rounds < CONVERSATION_SCAN_MAX_ROUNDS &&
+          all.size < limit &&
+          Date.now() - startedAt < CONVERSATION_SCAN_TIMEOUT_MS
+        ) {
+          const beforeSize = all.size;
+          const beforeTop = domContainer.scrollTop;
+          const beforeHeight = domContainer.scrollHeight;
+          const step = Math.max(160, Math.floor(domContainer.clientHeight * 0.75));
+          setScrollTop(Math.min(domContainer.scrollHeight, domContainer.scrollTop + step));
+          let contentChanged = false;
+          const waitStarted = Date.now();
+          while (Date.now() - waitStarted < CONVERSATION_SCAN_WAIT_MS) {
+            await sleep(220);
+            const nowSize = mergeDom();
+            if (nowSize > beforeSize || domContainer.scrollHeight > beforeHeight + 5) {
+              contentChanged = true;
+              break;
+            }
+          }
+          const atBottom =
+            domContainer.scrollTop + domContainer.clientHeight >= domContainer.scrollHeight - 2;
+          const moved = domContainer.scrollTop > beforeTop + 2;
+          rounds += 1;
+          if (contentChanged) {
+            stagnantRounds = 0;
+          } else {
+            stagnantRounds += 1;
+          }
+          if (atBottom && (!moved || stagnantRounds >= 2)) break;
+          if (stagnantRounds >= 4) break;
+        }
+        if (originalScrollTop !== domContainer.scrollTop) {
+          try {
+            setScrollTop(originalScrollTop);
+          } catch {
+            /* ignore */
           }
         }
-        const atBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 2;
-        const moved = container.scrollTop > beforeTop + 2;
-        rounds += 1;
-        if (contentChanged) {
-          stagnantRounds = 0;
-        } else {
-          stagnantRounds += 1;
-        }
-        if (atBottom && (!moved || stagnantRounds >= 2)) break;
-        if (stagnantRounds >= 4) break;
       }
-      if (originalScrollTop !== container.scrollTop) {
-        try {
-          setScrollTop(originalScrollTop);
-        } catch {
-          /* ignore */
-        }
-      }
+      mergeDom();
+    } else {
+      mergeDom();
     }
-    mergeCurrent();
+
     const conversations = Array.from(all.values()).slice(0, limit);
     const unreadCount = conversations.filter((item) => item.unread).length;
     const rawAnchors = Array.from(document.querySelectorAll('a[href*="/messaging/thread/"]'));
@@ -1565,13 +1761,26 @@
         /* ignore malformed href */
       }
     }
+    const apiCount = conversations.filter((item) =>
+      apiCaptured.conversations.has(item.url)
+    ).length;
+    const domCount = Math.max(0, conversations.length - apiCount);
     const currentContainer = container || findConversationListScrollContainer();
+    const apiMeta = apiCaptured.meta;
     return {
       conversations,
       debug: {
         url: window.location.href,
         path: window.location.pathname,
         filter: unreadFilterActive ? 'unread' : null,
+        source: apiCount > 0 ? (domCount > 0 ? 'mixed' : 'api') : 'dom',
+        apiConversations: apiCount,
+        apiSeenRequests: apiMeta.seenRequests || 0,
+        apiResponses: apiMeta.responses || 0,
+        apiOk: Boolean(apiMeta.ok),
+        apiError: apiMeta.error || null,
+        apiWaitRounds,
+        loadMoreClicks,
         rawAnchors: rawAnchors.length,
         validAnchors: rawAnchors.filter((anchor) => Boolean(threadUrlFromAnchor(anchor))).length,
         invalidUrls: Array.from(new Set(invalidUrls)).slice(0, 8),

@@ -21,6 +21,8 @@ executa apenas ações que o backend colocou na fila.
 │  (lê thread,     ──── eventos ───►  fila, heartbeat, sync, captura         │
 │   envia msg,                                                               │
 │   convida, verifica grau)                                                  │
+│  messaging-network.js (MAIN) — lê metadados da lista de conversas que o   │
+│  próprio LinkedIn carrega e repassa apenas URLs/estado de leitura          │
 └──────────────────────────────────────────┬─────────────────────────────────┘
                                            │ HTTPS + token individual adk_...
                                            ▼
@@ -35,7 +37,8 @@ executa apenas ações que o backend colocou na fila.
 
 Componentes:
 
-- `apps/extension/` — extensão MV3 (`manifest.json`, `background.js`, `content.js`, popup).
+- `apps/extension/` — extensão MV3 (`manifest.json`, `background.js`, `content.js`,
+  `messaging-network.js`, popup).
 - `apps/api/routes/linkedin.py` — endpoints REST.
 - `apps/api/services/linkedin.py` — regras de negócio, guardas e pipeline.
 - `apps/api/models.py` — tabelas `linkedin_settings`, `linkedin_conversations`,
@@ -50,12 +53,18 @@ Componentes:
 
 1. O usuário abre o LinkedIn (Mensagens) ou usa “Sincronizar conversas” no popup.
 2. No botão “Sincronizar conversas”, a extensão abre a lista de Mensagens com o filtro
-   `?filter=unread`, rola a lista para coletar as conversas não lidas além das primeiras
-   posições e sincroniza até 25 conversas por execução (com atraso aleatório entre elas),
-   informando quantas não lidas restaram. Cada thread é rolada para cima para carregar
-   mensagens anteriores antes de enviar o snapshot ao backend (com limites de tempo e
-   quantidade). A sincronização automática da conversa aberta lê apenas o trecho visível no
-   momento.
+   `?filter=unread`. As linhas renderizadas não expõem mais o link `/messaging/thread/<id>`,
+   então `messaging-network.js` (content script em `world: "MAIN"`) observa passivamente a
+   resposta de `messengerConversations` que o próprio LinkedIn carrega na página e repassa
+   ao `content.js` apenas URL da thread, indicador de não lida, contagem e timestamps —
+   nunca cookies, tokens, cabeçalhos ou corpo de mensagens. A extensão não chama a API
+   interna do LinkedIn nem reenvia requisições: apenas usa os metadados já carregados pelo
+   navegador do usuário. Se necessário, clica em “Carregar mais conversas” como um humano e
+   usa a varredura do DOM como fallback. Ela sincroniza até 25 conversas por execução (com
+   atraso aleatório entre elas), informando quantas não lidas restaram. Cada thread é aberta
+   no DOM, rolada para cima para carregar mensagens anteriores antes de enviar o snapshot ao
+   backend (com limites de tempo e quantidade). A sincronização automática da conversa
+   aberta lê apenas o trecho visível no momento.
 3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
    `external_id` ou por assinatura determinística (`dom:<sha256>`).
 4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
@@ -138,6 +147,7 @@ manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
 | --- | --- |
 | Mensagens somente para 1º grau | Backend (`create_action`, `claim_action`) e extensão (perfil/thread) |
 | Nenhuma credencial do LinkedIn no servidor | Extensão usa o DOM da sessão do próprio usuário |
+| Sem chamadas diretas à API interna do LinkedIn | `messaging-network.js` apenas lê respostas que a própria página já requisitou |
 | Token individual por usuário | `adk_...` com escopos `linkedin:read` / `linkedin:write` |
 | Aprovação opcional | Ações nascem `pending_approval` por padrão; `auto_send` desliga isso |
 | Limites diários e intervalo | Backend, por usuário e tipo de ação |

@@ -154,6 +154,11 @@ function isExpectedTabUrl(currentUrl, expectedUrl) {
     if (expectedPath === '/messaging') {
       return currentPath === '/messaging' || currentPath.startsWith('/messaging/');
     }
+    const expectedThread = expectedPath.match(/^\/messaging\/thread\/([^/]+)\/?$/i);
+    const currentThread = currentPath.match(/^\/messaging\/thread\/([^/]+)\/?$/i);
+    if (expectedThread && currentThread) {
+      return decodeURIComponent(expectedThread[1]) === decodeURIComponent(currentThread[1]);
+    }
     const expectedCompany = expectedPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
     const currentCompany = currentPath.match(/^\/company\/([^/]+)(?:\/.*)?$/i);
     if (expectedCompany && currentCompany) {
@@ -491,6 +496,9 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
   const scanDebug = scan?.debug || {};
   await addLog(
     `[${syncId}] Scan: encontradas=${(scan?.conversations || []).length}, ` +
+      `fonte=${scanDebug.source || 'dom'}, api=${scanDebug.apiConversations ?? 0} ` +
+      `(vistas=${scanDebug.apiSeenRequests ?? 0}, respostas=${scanDebug.apiResponses ?? 0}` +
+      `${scanDebug.apiError ? `, erro=${scanDebug.apiError}` : ''}), ` +
       `vistas=${scanDebug.totalSeen ?? 0}, nãoLidas=${scanDebug.unread ?? 0}, ` +
       `rolagens=${scanDebug.rounds ?? 0}, lista=${scanDebug.hasScrollContainer ? 'ok' : 'não'}, ` +
       `rawAnchors=${scanDebug.rawAnchors ?? '?'}, válidos=${scanDebug.validAnchors ?? '?'}` +
@@ -509,7 +517,11 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
     const debug = scanDebug;
     await addLog(
       `Nenhuma conversa não lida encontrada no filtro de Mensagens ` +
-        `(${debug.url || debug.path || 'página desconhecida'}, vistas=${debug.totalSeen ?? 0}, ` +
+        `(${debug.url || debug.path || 'página desconhecida'}, ` +
+        `apiVistas=${debug.apiSeenRequests ?? 0}, apiRespostas=${debug.apiResponses ?? 0}, ` +
+        `apiConversas=${debug.apiConversations ?? 0}` +
+        `${debug.apiError ? `, apiErro=${debug.apiError}` : ''}, ` +
+        `vistas=${debug.totalSeen ?? 0}, ` +
         `rolagens=${debug.rounds ?? 0}, lista=${debug.hasScrollContainer ? 'ok' : 'não'}, ` +
         `rawAnchors=${debug.rawAnchors ?? '?'}, título="${debug.title || ''}", ` +
         `texto="${debug.textSample || ''}"` +
@@ -529,7 +541,8 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS) {
     };
   } else {
     await addLog(
-      `Filtro não lidas: ${entries.length} conversa(s) encontrada(s); ` +
+      `Filtro não lidas: ${entries.length} conversa(s) encontrada(s) ` +
+        `(fonte=${scanDebug.source || 'dom'}); ` +
         `sincronizando ${selected.length} (${selectedUnread} não lida(s))...`
     );
   }

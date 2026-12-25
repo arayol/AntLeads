@@ -13,8 +13,10 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
 
 ## Uso
 
-- **Sincronizar conversas**: percorre as conversas visíveis em `/messaging` em uma aba de
-  trabalho em segundo plano e envia os snapshots ao uPlay Leads. O backend deduplica.
+- **Sincronizar conversas**: abre `/messaging/?filter=unread` em uma aba de trabalho em
+  segundo plano, descobre as threads não lidas pelos metadados da lista que o próprio
+  LinkedIn carrega na página, abre cada thread para ler o DOM e envia os snapshots ao uPlay
+  Leads. O backend deduplica.
 - **Capturar busca**: leia a aba ativa de busca de pessoas do LinkedIn e envia os perfis
   para a aba “Novos leads” do uPlay Leads.
 - **Capturar dados do perfil**: com um perfil do LinkedIn aberto na aba ativa, lê a janela
@@ -35,12 +37,18 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
 - `manifest.json` — permissões, hosts e content scripts.
 - `content.js` — leitura/execução no DOM do LinkedIn. Os seletores e padrões de botão
   ficam no topo do arquivo; ajuste-os se o LinkedIn mudar o layout.
+- `messaging-network.js` — content script em `world: "MAIN"` que observa passivamente a
+  resposta da lista de conversas carregada pelo próprio LinkedIn e expõe somente URLs e
+  estado de leitura/timestamps ao `content.js`. Não faz chamadas de rede, não lê cookies ou
+  cabeçalhos e não expõe conteúdo de mensagens.
 - `background.js` — service worker: fila, aba de trabalho, heartbeat, sync e captura.
 - `popup.html` / `popup.css` / `popup.js` — configuração e status.
 
 ## Segurança
 
 - Nenhuma senha ou cookie do LinkedIn é armazenado ou enviado ao uPlay Leads.
+- A extensão não chama a API interna do LinkedIn: a descoberta de threads apenas lê a
+  resposta que a própria página já carregou no navegador do usuário.
 - Mensagens só são executadas para ações em que o backend confirmou grau `1st`; a extensão
   verifica o perfil novamente.
 - `enabled` no popup pausa a extensão localmente; `enabled` nas configurações do uPlay Leads
