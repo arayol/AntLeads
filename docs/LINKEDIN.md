@@ -62,15 +62,22 @@ Componentes:
    URL da requisição que a própria página já fez (assim `queryId` e `mailboxUrn` são
    dinâmicos), com `credentials: 'include'`, uma vez por execução. O log registra apenas
    status HTTP, quantidade de conversas, `unreadCount`, `nextCursor` e IDs das threads —
-   sem corpo de mensagens, cookies, tokens ou cabeçalhos. O sync automático usa somente a
-   observação passiva. Se necessário, a extensão clica em “Carregar mais conversas” como um
-   humano e usa a varredura do DOM como fallback. Ela sincroniza até 25 conversas por
+   sem corpo de mensagens, cookies, tokens ou cabeçalhos; o resultado do diagnóstico não
+   alimenta a lista de conversas sincronizadas. O sync automático usa somente a observação
+   passiva. O estado `read/unread` mais recente da resposta da API prevalece sobre
+   heurísticas do DOM. Se necessário, a extensão clica em “Carregar mais conversas” ou rola
+   a lista para carregar mais páginas e usa a varredura do DOM como fallback. Ela sincroniza até 25 conversas por
    execução (com atraso aleatório entre elas), informando quantas não lidas restaram. Cada
    thread é aberta no DOM, rolada para cima para carregar mensagens anteriores antes de
    enviar o snapshot ao backend (com limites de tempo e quantidade). A sincronização
    automática da conversa aberta lê apenas o trecho visível no momento.
 3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
-   `external_id` ou por assinatura determinística (`dom:<sha256>`).
+   `external_id` estável ou por assinatura determinística normalizada (`dom:<sha256>`).
+   Mensagens com ids estáveis distintos são preservadas mesmo quando o texto se repete.
+   Ao criar ou vincular um lead a uma conversa já existente, as mensagens anteriores são
+   marcadas como histórico (`is_history=true`) e não geram touches nem avanço de estágio;
+   no snapshot que cria o lead, apenas a mensagem mais recente conta como ativa, e
+   mensagens novas posteriores atualizam touches, tags, estágio e `lead.updated_at`.
 4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
 5. Regras de etapa:
    - mensagem recebida ou enviada com lead em `new` → `contacted`;

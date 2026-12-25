@@ -193,11 +193,9 @@
         if (state.conversations.size >= MAX_CONVERSATIONS) continue;
         state.conversations.set(conversation.url, { ...conversation });
       } else {
-        existing.unread = existing.unread || conversation.unread;
-        existing.unread_count = Math.max(
-          existing.unread_count || 0,
-          conversation.unread_count || 0
-        );
+        // The newest observed LinkedIn response is authoritative for read state.
+        existing.unread = Boolean(conversation.unread);
+        existing.unread_count = Math.max(0, Number(conversation.unread_count) || 0);
         existing.last_activity_at =
           Math.max(existing.last_activity_at || 0, conversation.last_activity_at || 0) || null;
       }
@@ -349,8 +347,7 @@
       typeof container?.metadata?.nextCursor === 'string'
         ? container.metadata.nextCursor
         : null;
-    mergeConversations(conversations);
-    broadcast();
+    // Diagnostic is read-only and must not feed conversation discovery.
     return {
       ok: true,
       status,

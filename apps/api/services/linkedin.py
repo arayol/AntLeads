@@ -14,7 +14,7 @@ import unicodedata
 from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, insert, select
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -181,6 +181,10 @@ def _effective_degree(
     return non_first or DEGREE_FIRST
 
 
+def _normalize_message_text(value: str) -> str:
+    return re.sub(r"\s+", " ", (value or "")).strip()
+
+
 def _message_fingerprint(
     thread_key: str,
     direction: str,
@@ -193,7 +197,7 @@ def _message_fingerprint(
             thread_key or "",
             direction or "",
             (sender_name or "").strip().casefold(),
-            text.strip(),
+            _normalize_message_text(text),
             sent_at.isoformat() if sent_at else "",
         ]
     )
@@ -438,7 +442,7 @@ async def _message_looks_duplicate(
     text: str,
     sent_at: datetime,
 ) -> bool:
-    window = timedelta(minutes=10)
+    window = timedelta(minutes=2)
     result = await db.execute(
         select(LinkedInMessageORM.id)
         .where(
@@ -451,6 +455,14 @@ async def _message_looks_duplicate(
         .limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+async def _mark_conversation_messages_history(db: AsyncSession, conversation_id) -> None:
+    await db.execute(
+        update(LinkedInMessageORM)
+        .where(LinkedInMessageORM.conversation_id == conversation_id)
+        .values(is_history=True)
+    )
 
 
 async def _store_message(
@@ -467,6 +479,7 @@ async def _store_message(
     sender_name: str | None,
     sender_linkedin_url: str | None,
     now: datetime,
+    is_history: bool = False,
 ) -> tuple[bool, dict | None]:
     """Persist a message, its CRM touch and the pipeline transition (idempotent)."""
     text = (text or "").strip()
@@ -488,9 +501,10 @@ async def _store_message(
     )
     if existing.scalar_one_or_none() is not None:
         return False, None
-    # Action completions have a stable unique external id (`action:<id>`), so two
-    # intentional identical messages sent within a few minutes must both be kept.
-    if not raw_external_id.startswith("action:") and await _message_looks_duplicate(
+    # Fallback only for unstable DOM-derived ids; stable LinkedIn/external ids and
+    # action completions must be able to store intentionally repeated texts.
+    dom_fallback = not raw_external_id or raw_external_id.lower().startswith("dom")
+    if dom_fallback and await _message_looks_duplicate(
         db,
         conversation_id=conversation.id,
         direction=direction.value,
@@ -507,18 +521,19 @@ async def _store_message(
         sender_linkedin_url=sender_linkedin_url,
         text=text,
         sent_at=sent_at,
+        is_history=is_history,
         created_at=now,
     )
     db.add(message)
     await db.flush()
 
-    if conversation.last_message_at is None or sent_at > conversation.last_message_at:
+    if conversation.last_message_at is None or sent_at >= conversation.last_message_at:
         conversation.last_message_at = sent_at
         conversation.last_message_preview = text[:500]
     conversation.updated_at = now
 
     stage_change = None
-    if lead is not None:
+    if lead is not None and not is_history:
         is_inbound = direction == LinkedInMessageDirection.INBOUND
         author = (
             (sender_name or "").strip()
@@ -552,6 +567,7 @@ async def _store_message(
                 "old_stage": _value(old_stage),
                 "new_stage": _value(lead.stage),
             }
+        lead.updated_at = now
     return True, stage_change
 
 
@@ -574,12 +590,7 @@ def _thread_key_for(payload: LinkedInConversationSync, participant_url: str | No
     if not thread_key and participant_url:
         thread_key = f"participant:{linkedin_profile_key(participant_url)}"
     if not thread_key:
-        raw = "|".join(
-            [
-                (payload.participant_name or "").strip().casefold(),
-                payload.last_message_at.isoformat() if payload.last_message_at else "",
-            ]
-        )
+        raw = (payload.participant_name or "").strip().casefold() or "sem-identificador"
         thread_key = f"unknown:{hashlib.sha256(raw.encode('utf-8')).hexdigest()[:32]}"
     return thread_key[:255]
 
@@ -641,6 +652,7 @@ async def _ingest_conversation(
     if lead is None and participant_url:
         lead = await _find_lead_by_linkedin(db, participant_url)
     was_created = conversation is None
+    baseline_created = False
     if conversation is None:
         conversation = LinkedInConversationORM(
             user_id=str(user.id),
@@ -651,6 +663,7 @@ async def _ingest_conversation(
         if lead is not None:
             conversation.lead_id = lead.id
             stats["leads_linked"] += 1
+            baseline_created = True
         db.add(conversation)
         await db.flush()
         stats["conversations_created"] += 1
@@ -659,6 +672,7 @@ async def _ingest_conversation(
         if lead is not None and conversation.lead_id is None:
             conversation.lead_id = lead.id
             stats["leads_linked"] += 1
+            baseline_created = True
 
     if not was_created and thread_key != conversation.thread_key:
         existing_key = await db.execute(
@@ -682,10 +696,6 @@ async def _ingest_conversation(
         conversation.connection_degree = normalize_connection_degree(payload.connection_degree)
     if payload.unread_count is not None:
         conversation.unread_count = payload.unread_count
-    if payload.last_message_at:
-        last_at = _to_naive_utc(payload.last_message_at)
-        if conversation.last_message_at is None or last_at > conversation.last_message_at:
-            conversation.last_message_at = last_at
     conversation.updated_at = now
 
     if lead is None and participant_url and clean_name:
@@ -702,6 +712,12 @@ async def _ingest_conversation(
             )
             conversation.lead_id = lead.id
             stats["leads_created"] += 1
+            baseline_created = True
+
+    if baseline_created:
+        # When a lead is linked/created for an existing thread, treat already stored
+        # messages as history so they never generate retroactive touches or stage moves.
+        await _mark_conversation_messages_history(db, conversation.id)
 
     if lead is not None:
         cleaned_lead_name = _clean_profile_name(lead.name)
@@ -733,8 +749,21 @@ async def _ingest_conversation(
         stats["messages_skipped"] += len(payload.messages)
         return {**stats, "_stage_changes": []}
 
+    live_message_index = None
+    if baseline_created and payload.messages:
+        # Keep at most the newest message of the snapshot as live; older messages are
+        # baseline history and must not flood the CRM with touches.
+        best_key = None
+        for index, message in enumerate(payload.messages):
+            sent_at = _to_naive_utc(message.sent_at) or now
+            key = (sent_at, index)
+            if best_key is None or key > best_key:
+                best_key = key
+                live_message_index = index
+
     stage_changes: dict[str, dict] = {}
-    for message in payload.messages:
+    for index, message in enumerate(payload.messages):
+        is_history = baseline_created and index != live_message_index
         created, stage_change = await _store_message(
             db,
             user=user,
@@ -748,10 +777,11 @@ async def _ingest_conversation(
             sender_name=message.sender_name,
             sender_linkedin_url=message.sender_linkedin_url,
             now=now,
+            is_history=is_history,
         )
         if created:
             stats["messages_created"] += 1
-            if lead is not None:
+            if lead is not None and not is_history:
                 stats["touches_created"] += 1
             _merge_stage_changes(stage_changes, stage_change)
         else:
@@ -793,6 +823,7 @@ def serialize_message(message: LinkedInMessageORM) -> dict:
         "sender_linkedin_url": message.sender_linkedin_url,
         "text": message.text,
         "sent_at": _iso(message.sent_at),
+        "is_history": bool(message.is_history),
         "created_at": _iso(message.created_at),
     }
 
@@ -890,6 +921,8 @@ async def import_conversation(db: AsyncSession, user: UserORM, conversation_id: 
         lead = await _find_lead_by_linkedin(db, conversation.participant_linkedin_url)
         if lead is not None:
             conversation.lead_id = lead.id
+            conversation.updated_at = _utcnow()
+            await _mark_conversation_messages_history(db, conversation.id)
             await db.flush()
             return lead
     if not conversation.participant_name:
@@ -904,6 +937,7 @@ async def import_conversation(db: AsyncSession, user: UserORM, conversation_id: 
     )
     conversation.lead_id = lead.id
     conversation.updated_at = _utcnow()
+    await _mark_conversation_messages_history(db, conversation.id)
     await db.flush()
     return lead
 

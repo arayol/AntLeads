@@ -39,11 +39,12 @@ Extensão Manifest V3 que conecta o LinkedIn já logado no navegador ao uPlay Le
   ficam no topo do arquivo; ajuste-os se o LinkedIn mudar o layout.
 - `messaging-network.js` — content script em `world: "MAIN"` que observa passivamente a
   resposta da lista de conversas carregada pelo próprio LinkedIn e expõe somente URLs e
-  estado de leitura/timestamps ao `content.js`. No sync manual faz um diagnóstico
+  estado de leitura/timestamps ao `content.js`. Injetado em todas as páginas do LinkedIn
+  para sobreviver à navegação SPA até Mensagens. No sync manual faz um diagnóstico
   somente-leitura reutilizando a URL de `messengerConversations` capturada da página
   (`queryId` dinâmico, `credentials: 'include'`) e devolve apenas status, contagens,
-  `nextCursor` e IDs das threads. Não lê cookies/cabeçalhos e não expõe conteúdo de
-  mensagens.
+  `nextCursor` e IDs das threads, sem alimentar a descoberta. Não lê cookies/cabeçalhos e
+  não expõe conteúdo de mensagens.
 - `background.js` — service worker: fila, aba de trabalho, heartbeat, sync e captura.
 - `popup.html` / `popup.css` / `popup.js` — configuração e status.
 

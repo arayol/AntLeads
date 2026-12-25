@@ -82,6 +82,20 @@ async def ensure_auth_schema():
             )
 
 
+async def ensure_linkedin_schema():
+    """Add baseline/history marker column to existing LinkedIn messages tables."""
+    async with engine.begin() as conn:
+        result = await conn.execute(text("PRAGMA table_info(linkedin_messages)"))
+        columns = {row[1] for row in result.fetchall()}
+        if columns and "is_history" not in columns:
+            await conn.execute(
+                text(
+                    "ALTER TABLE linkedin_messages ADD COLUMN is_history "
+                    "BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+
+
 async def ensure_lead_schema():
     """Add lead funnel columns to existing SQLite leads tables."""
     async with engine.begin() as conn:
@@ -125,6 +139,7 @@ async def lifespan(app: FastAPI):
     # Startup
     await init_db()
     await ensure_auth_schema()
+    await ensure_linkedin_schema()
     await ensure_lead_schema()
     await ensure_company_schema(engine)
     await ensure_phase3_schema(engine)

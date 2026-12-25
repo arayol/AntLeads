@@ -13,7 +13,6 @@
   ];
   const MESSAGE_BODY_SELECTORS = [
     '.msg-s-event-listitem__body',
-    '.msg-s-event-listitem__body--truncated',
     '[data-test-id="message-body"]',
   ];
   const SENDER_SELECTORS = [
@@ -189,18 +188,18 @@
 
   function findHeaderProfileLink() {
     const links = Array.from(document.querySelectorAll('a[href*="/in/"]'));
-    const scoped = links.find((link) => {
-      if (link.closest('.msg-s-message-list') || link.closest('.msg-s-message-list__event')) {
-        return false;
-      }
-      return Boolean(
-        link.closest(
-          '.msg-thread, .msg-conversations-container__conversation, .msg-overlay-conversation-bubble, .msg-entity-lockup, header'
-        )
-      );
-    });
-    if (scoped) return scoped;
-    return links.find((link) => !link.closest('.msg-s-message-list')) || links[0] || null;
+    return (
+      links.find((link) => {
+        if (link.closest('.msg-s-message-list') || link.closest('.msg-s-message-list__event')) {
+          return false;
+        }
+        return Boolean(
+          link.closest(
+            '.msg-thread, .msg-conversations-container__conversation, .msg-overlay-conversation-bubble, .msg-entity-lockup, header'
+          )
+        );
+      }) || null
+    );
   }
 
   function findHeaderRoot() {
@@ -288,11 +287,7 @@
     const participantName = cleanProfileName(
       textOf(titleNode) || textOf(linkNameNode) || textOf(link)
     );
-    let participantUrl = link ? canonicalProfileUrl(link.href) : null;
-    if (!participantUrl) {
-      const anyProfile = document.querySelector('a[href*="/in/"]');
-      participantUrl = anyProfile ? canonicalProfileUrl(anyProfile.href) : null;
-    }
+    const participantUrl = link ? canonicalProfileUrl(link.href) : null;
     const degree = headerRoot ? readDegree(headerRoot) : null;
     const selfName = getSelfName();
     const list = document.querySelector('.msg-s-message-list') || header;
@@ -363,7 +358,7 @@
       participant_name: context.participantName,
       participant_linkedin_url: context.participantUrl,
       connection_degree: context.degree,
-      unread_count: null,
+      unread_count: 0,
       last_message_at: latest || null,
       messages,
     };
@@ -1456,6 +1451,31 @@
       }
     }
     if (best) return best.element;
+    const rowSelectors = [
+      'li.msg-conversation-listitem',
+      '[class*="msg-conversation-listitem"]',
+      '[class*="msg-conversation-card"]',
+    ];
+    for (const selector of rowSelectors) {
+      const row = Array.from(document.querySelectorAll(selector)).find((element) =>
+        isVisible(element)
+      );
+      if (!row) continue;
+      let node = row.parentElement;
+      let depth = 0;
+      while (node && node !== document.body && depth < 15) {
+        if (
+          isScrollableMessageContainer(node) &&
+          node.querySelectorAll(
+            'li.msg-conversation-listitem, [class*="msg-conversation-listitem"], a[href*="/messaging/thread/"]'
+          ).length > 0
+        ) {
+          return node;
+        }
+        node = node.parentElement;
+        depth += 1;
+      }
+    }
     const explicitSelectors = [
       '.msg-conversations-container__conversations-list',
       '.msg-conversations-container__conversations-list-wrapper',
@@ -1470,7 +1490,9 @@
           /(auto|scroll|overlay)/i.test(
             `${window.getComputedStyle(element).overflowY} ${window.getComputedStyle(element).overflow}`
           ) &&
-          element.querySelectorAll('a[href*="/messaging/thread/"]').length > 0
+          element.querySelectorAll(
+            'li.msg-conversation-listitem, [class*="msg-conversation-listitem"], a[href*="/messaging/thread/"]'
+          ).length > 0
         ) {
           return element;
         }
@@ -1524,11 +1546,9 @@
         if (!existing) {
           apiCaptured.conversations.set(url, normalized);
         } else {
-          existing.unread = existing.unread || normalized.unread;
-          existing.unread_count = Math.max(
-            existing.unread_count || 0,
-            normalized.unread_count || 0
-          );
+          // Later API snapshots are authoritative for read state.
+          existing.unread = normalized.unread;
+          existing.unread_count = normalized.unread_count;
           existing.last_activity_at =
             Math.max(existing.last_activity_at || 0, normalized.last_activity_at || 0) || null;
         }
@@ -1703,17 +1723,19 @@
         if (!existing) {
           all.set(url, normalized);
         } else {
-          existing.unread = existing.unread || normalized.unread;
-          existing.unread_count = Math.max(
-            existing.unread_count || 0,
-            normalized.unread_count || 0
-          );
+          // API snapshot replaces any stale DOM-derived unread state for this URL.
+          existing.unread = normalized.unread;
+          existing.unread_count = normalized.unread_count;
+          existing.last_activity_at =
+            Math.max(existing.last_activity_at || 0, normalized.last_activity_at || 0) || null;
         }
       }
       return all.size;
     };
     const mergeDom = () => {
       for (const [url, entry] of extractConversationEntriesFromDom().entries()) {
+        // Never let DOM heuristic override authoritative API read state.
+        if (apiCaptured.conversations.has(url)) continue;
         const normalized = unreadFilterActive ? { ...entry, unread: true } : entry;
         const existing = all.get(url);
         if (!existing) {
@@ -1733,12 +1755,9 @@
     mergeApi();
     let diagnosticSummary = null;
     if (diagnosticEnabled) {
+      // Diagnostic is read-only: log status/counts/cursor/IDs only, never discovery.
       const diagnostic = await runMessengerDiagnostic();
       diagnosticSummary = summarizeMessengerDiagnostic(diagnostic);
-      if (diagnostic && Array.isArray(diagnostic.conversations)) {
-        mergeApiCapturedState({ conversations: diagnostic.conversations });
-      }
-      mergeApi();
     }
     let apiWaitRounds = 0;
     while (
@@ -1753,27 +1772,65 @@
     mergeApi();
 
     let loadMoreClicks = 0;
+    let pumpRounds = 0;
+    let stagnantPumpRounds = 0;
+    const pumpContainer = all.size ? findConversationListScrollContainer() : null;
+    const originalPumpScrollTop = pumpContainer ? pumpContainer.scrollTop : null;
     while (
       apiCaptured.conversations.size > 0 &&
       all.size < limit &&
-      loadMoreClicks < 5 &&
+      pumpRounds < 8 &&
       Date.now() - startedAt < CONVERSATION_SCAN_TIMEOUT_MS
     ) {
       const button = findLoadMoreConversationsButton();
-      if (!button) break;
+      const containerForPump = pumpContainer || findConversationListScrollContainer();
+      if ((!button || loadMoreClicks >= 5) && !containerForPump) break;
       const beforeSize = all.size;
       const beforeResponses = apiCaptured.meta.responses || 0;
-      button.click();
-      loadMoreClicks += 1;
+      const beforeSeen = apiCaptured.meta.seenRequests || 0;
+      if (button && loadMoreClicks < 5) {
+        button.click();
+        loadMoreClicks += 1;
+      } else if (containerForPump) {
+        containerForPump.scrollTop = containerForPump.scrollHeight;
+        containerForPump.dispatchEvent(new Event('scroll', { bubbles: true }));
+      } else {
+        break;
+      }
+      pumpRounds += 1;
       const outcome = await waitFor(() => {
         const size = mergeApi();
         if (size > beforeSize) return 'grew';
-        if ((apiCaptured.meta.responses || 0) > beforeResponses) return 'done';
+        if (
+          (apiCaptured.meta.responses || 0) > beforeResponses ||
+          (apiCaptured.meta.seenRequests || 0) > beforeSeen
+        ) {
+          return 'activity';
+        }
         return null;
-      }, 6000, 300);
+      }, 4000, 300);
       mergeApi();
-      if (outcome !== 'grew') break;
-      await sleep(600);
+      if (outcome === 'grew') {
+        stagnantPumpRounds = 0;
+        await sleep(400);
+        continue;
+      }
+      stagnantPumpRounds += 1;
+      if (outcome === 'activity') break;
+      if (!containerForPump || stagnantPumpRounds >= 2) break;
+      await sleep(400);
+    }
+    if (
+      pumpContainer &&
+      originalPumpScrollTop !== null &&
+      originalPumpScrollTop !== pumpContainer.scrollTop
+    ) {
+      try {
+        pumpContainer.scrollTop = originalPumpScrollTop;
+        pumpContainer.dispatchEvent(new Event('scroll', { bubbles: true }));
+      } catch {
+        /* ignore */
+      }
     }
 
     let container = null;

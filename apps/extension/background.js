@@ -152,7 +152,7 @@ function isExpectedTabUrl(currentUrl, expectedUrl) {
       return /^\/in\/[^/]+\/overlay\/contact-info$/i.test(currentPath);
     }
     if (expectedPath === '/messaging') {
-      return currentPath === '/messaging' || currentPath.startsWith('/messaging/');
+      return currentPath === '/messaging';
     }
     const expectedThread = expectedPath.match(/^\/messaging\/thread\/([^/]+)\/?$/i);
     const currentThread = currentPath.match(/^\/messaging\/thread\/([^/]+)\/?$/i);
@@ -277,7 +277,7 @@ async function waitForTab(tabId, expectedUrl, timeoutMs = 30000) {
     } catch {
       throw new Error('A aba de trabalho do LinkedIn foi fechada.');
     }
-    const current = tab.url || tab.pendingUrl || '';
+    const current = tab.pendingUrl || tab.url || '';
     lastCurrent = current;
     if (
       current.includes('/login') ||
@@ -452,8 +452,10 @@ async function pollActions() {
 function selectConversationsForSync(entries, limit) {
   const items = Array.isArray(entries) ? entries : [];
   const safeLimit = Math.max(1, Number(limit) || SYNC_MAX_CONVERSATIONS);
-  const unread = items.filter((entry) => Boolean(entry?.unread));
-  const others = items.filter((entry) => !entry?.unread);
+  const byRecent = (left, right) =>
+    (Number(right?.last_activity_at) || 0) - (Number(left?.last_activity_at) || 0);
+  const unread = items.filter((entry) => Boolean(entry?.unread)).sort(byRecent);
+  const others = items.filter((entry) => !entry?.unread).sort(byRecent);
   const ordered = [...unread, ...others];
   const selected = ordered.slice(0, safeLimit);
   const selectedUnread = selected.filter((entry) => Boolean(entry?.unread)).length;

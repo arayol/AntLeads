@@ -1,6 +1,6 @@
 """Tests for the LinkedIn browser-bridge service."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import httpx
 import pytest
@@ -168,6 +168,214 @@ async def test_sync_creates_lead_and_is_idempotent(db):
     assert len(await _messages(db)) == 1
     interactions = await _touches(db)
     assert len(interactions) == 1
+
+
+@pytest.mark.asyncio
+async def test_sync_auto_create_baselines_history_and_keeps_latest_message_live(db):
+    user = await _user(db)
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(auto_create_leads=True))
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-old-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Mensagem antiga 1",
+                        sent_at=NOW - timedelta(hours=2),
+                    ),
+                    LinkedInMessageInput(
+                        external_id="msg-old-2",
+                        direction=LinkedInMessageDirection.OUTBOUND,
+                        sender_name="Ana",
+                        text="Mensagem antiga 2",
+                        sent_at=NOW - timedelta(hours=1),
+                    ),
+                    LinkedInMessageInput(
+                        external_id="msg-latest",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Mensagem mais recente",
+                        sent_at=NOW,
+                    ),
+                ]
+            )
+        ]
+    )
+    result = await service.sync_conversations(db, user, payload)
+    assert result["leads_created"] == 1
+    assert result["messages_created"] == 3
+    assert result["touches_created"] == 1
+    messages = sorted(await _messages(db), key=lambda item: item.sent_at)
+    assert [message.is_history for message in messages] == [True, True, False]
+    assert messages[-1].external_id == "msg-latest"
+    assert len(await _touches(db)) == 1
+    lead = await _find_lead(db, PROFILE_URL)
+    assert lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in lead.tags
+
+
+@pytest.mark.asyncio
+async def test_import_conversation_baselines_existing_messages_and_new_message_updates_lead(db):
+    user = await _user(db)
+    initial = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="old-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Oi",
+                        sent_at=NOW - timedelta(hours=2),
+                    ),
+                    LinkedInMessageInput(
+                        external_id="old-2",
+                        direction=LinkedInMessageDirection.OUTBOUND,
+                        sender_name="Ana",
+                        text="Tudo bem?",
+                        sent_at=NOW - timedelta(hours=1),
+                    ),
+                ]
+            )
+        ]
+    )
+    first = await service.sync_conversations(db, user, initial)
+    assert first["leads_created"] == 0
+    assert first["touches_created"] == 0
+    conversation = (await _conversations(db))[0]
+    lead = await service.import_conversation(db, user, conversation.id)
+    assert lead.id is not None
+    assert all(message.is_history for message in await _messages(db))
+    assert await _touches(db) == []
+
+    old_updated_at = NOW - timedelta(days=1)
+    lead.updated_at = old_updated_at
+    await db.flush()
+    follow_up = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="new-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Nova resposta",
+                        sent_at=NOW + timedelta(minutes=5),
+                    )
+                ]
+            )
+        ]
+    )
+    result = await service.sync_conversations(db, user, follow_up)
+    assert result["messages_created"] == 1
+    assert result["touches_created"] == 1
+    messages = await _messages(db)
+    new_message = next(message for message in messages if message.external_id == "new-1")
+    assert new_message.is_history is False
+    old_messages = [message for message in messages if message.external_id != "new-1"]
+    assert all(message.is_history for message in old_messages)
+    assert len(await _touches(db)) == 1
+    assert lead.stage == LeadStage.CONTACTED
+    assert lead.updated_at > old_updated_at
+
+
+@pytest.mark.asyncio
+async def test_identical_messages_with_distinct_stable_ids_are_both_kept(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="1st")
+    await service.sync_conversations(
+        db,
+        user,
+        LinkedInSyncRequest(conversations=[_conversation_payload([])]),
+    )
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="urn:li:messagingMessage:1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Ok",
+                        sent_at=NOW,
+                    ),
+                    LinkedInMessageInput(
+                        external_id="urn:li:messagingMessage:2",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Ok",
+                        sent_at=NOW + timedelta(minutes=2),
+                    ),
+                ]
+            )
+        ]
+    )
+    result = await service.sync_conversations(db, user, payload)
+    assert result["messages_created"] == 2
+    assert len(await _messages(db)) == 2
+    assert len(await _touches(db)) == 2
+    assert lead.stage == LeadStage.CONTACTED
+
+
+@pytest.mark.asyncio
+async def test_unknown_thread_key_is_stable_without_thread_or_participant_url(db):
+    user = await _user(db)
+    first_payload = LinkedInSyncRequest(
+        conversations=[
+            LinkedInConversationSync(
+                participant_name="Sem Identificador",
+                connection_degree=None,
+                last_message_at=NOW,
+                messages=[],
+            )
+        ]
+    )
+    second_payload = LinkedInSyncRequest(
+        conversations=[
+            LinkedInConversationSync(
+                participant_name="sem identificador",
+                connection_degree=None,
+                last_message_at=NOW + timedelta(hours=1),
+                messages=[],
+            )
+        ]
+    )
+    first = await service.sync_conversations(db, user, first_payload)
+    second = await service.sync_conversations(db, user, second_payload)
+    assert first["conversations_created"] == 1
+    assert second["conversations_created"] == 0
+    assert second["conversations_updated"] == 1
+    assert len(await _conversations(db)) == 1
+
+
+@pytest.mark.asyncio
+async def test_new_message_updates_lead_updated_at_when_stage_is_already_contacted(db):
+    user = await _user(db)
+    lead = await _lead(db, degree="1st")
+    lead.stage = LeadStage.CONTACTED
+    lead.updated_at = NOW - timedelta(days=2)
+    await db.flush()
+    payload = LinkedInSyncRequest(
+        conversations=[
+            _conversation_payload(
+                [
+                    LinkedInMessageInput(
+                        external_id="msg-new",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Voltando ao assunto",
+                        sent_at=NOW,
+                    )
+                ]
+            )
+        ]
+    )
+    await service.sync_conversations(db, user, payload)
+    assert lead.updated_at > NOW - timedelta(days=2)
+    assert lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in lead.tags
 
 
 @pytest.mark.asyncio

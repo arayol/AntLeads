@@ -348,6 +348,7 @@ class LinkedInMessageORM(Base):
     sender_linkedin_url = Column(String(500), nullable=True)
     text = Column(Text, nullable=False, default="")
     sent_at = Column(DateTime, nullable=True, index=True)
+    is_history = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
     conversation = relationship("LinkedInConversationORM", back_populates="messages")
