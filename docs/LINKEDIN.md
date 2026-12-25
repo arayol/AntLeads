@@ -237,6 +237,15 @@ Exemplo de `POST /actions` para mensagem:
 O alarme do Chrome consulta a fila a cada minuto. O `autoSync` do popup sincroniza até 10
 conversas a cada 6 horas quando ativado.
 
+Para criar/vincular leads de conversas já sincronizadas (por exemplo, ao ativar
+`auto_create_leads` em produção) use o comando administrativo com dry-run e relatório
+confirmado; ele marca as mensagens existentes como histórico e não gera touches:
+
+```bash
+uv run --no-dev python -m apps.api.cli linkedin-backfill-leads --dry-run --report-file /tmp/linkedin-backfill.json
+uv run --no-dev python -m apps.api.cli linkedin-backfill-leads --apply --confirm-report /tmp/linkedin-backfill.json
+```
+
 ## Limitações conhecidas do MVP
 
 - **Seletores do DOM**: o LinkedIn muda classes e estrutura com frequência. Os seletores

@@ -18,6 +18,7 @@ from apps.api.models import (
     UserORM,
 )
 from apps.api.services import linkedin as service
+from apps.api.services import linkedin_backfill as linkedin_backfill
 from apps.api.services.linkedin import (
     LinkedInGuardError,
     LinkedInRateLimitError,
@@ -348,6 +349,142 @@ async def test_unknown_thread_key_is_stable_without_thread_or_participant_url(db
     assert second["conversations_created"] == 0
     assert second["conversations_updated"] == 1
     assert len(await _conversations(db)) == 1
+
+
+@pytest.mark.asyncio
+async def test_linkedin_backfill_plan_filters_and_apply_baselines_without_touches(db):
+    user = await _user(db)
+
+    def conv(messages, **overrides):
+        base = _conversation_payload(messages, **overrides)
+        suffix = overrides.get("name", "default")
+        return base.model_copy(
+            update={
+                "thread_key": f"thread:{suffix}",
+                "thread_url": f"https://www.linkedin.com/messaging/thread/{suffix}/",
+            }
+        )
+
+    payload = LinkedInSyncRequest(
+        conversations=[
+            conv(
+                [
+                    LinkedInMessageInput(
+                        external_id="bf-1",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        sender_name="Ana Souza",
+                        text="Mensagem existente",
+                        sent_at=NOW,
+                    )
+                ]
+            ),
+            conv(
+                [
+                    LinkedInMessageInput(
+                        external_id="bf-2nd",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        text="Oi",
+                        sent_at=NOW,
+                    )
+                ],
+                degree="2nd",
+                name="Segundo Grau",
+                url="https://www.linkedin.com/in/segundo-grau",
+            ),
+            conv(
+                [
+                    LinkedInMessageInput(
+                        external_id="bf-unknown",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        text="Oi",
+                        sent_at=NOW,
+                    )
+                ],
+                degree=None,
+                name="Grau Desconhecido",
+                url="https://www.linkedin.com/in/grau-desconhecido",
+            ),
+            conv(
+                [
+                    LinkedInMessageInput(
+                        external_id="bf-no-url",
+                        direction=LinkedInMessageDirection.INBOUND,
+                        text="Oi",
+                        sent_at=NOW,
+                    )
+                ],
+                degree="1st",
+                name="Sem URL",
+                url=None,
+            ),
+        ]
+    )
+    await service.sync_conversations(db, user, payload)
+    await db.commit()
+    plan = await linkedin_backfill.load_linkedin_backfill_plan(db)
+    assert plan["summary"] == {
+        "eligible": 1,
+        "create": 1,
+        "link": 0,
+        "skipped": 3,
+        "skipped_by_reason": {
+            "grau_desconhecido": 1,
+            "nao_primeiro_grau": 1,
+            "sem_url": 1,
+        },
+    }
+    assert plan["eligible"][0]["participant_name"] == "Ana Souza"
+    assert plan["plan_hash"]
+    assert await _touches(db) == []
+    report = linkedin_backfill.report_for_dry_run(plan)
+    assert report["mode"] == "dry-run"
+    assert report["plan_hash"] == plan["plan_hash"]
+
+    result = await linkedin_backfill.apply_linkedin_backfill_plan(db, plan)
+    assert result["leads_created"] == 1
+    assert result["leads_linked"] == 0
+    assert await _touches(db) == []
+    lead = await _find_lead(db, PROFILE_URL)
+    conversation = next(
+        item for item in await _conversations(db) if item.thread_key == "thread:default"
+    )
+    assert conversation.lead_id == lead.id
+    eligible_messages = [
+        message for message in await _messages(db) if message.conversation_id == conversation.id
+    ]
+    assert len(eligible_messages) == 1
+    assert all(message.is_history for message in eligible_messages)
+    assert len([item for item in await _conversations(db) if item.lead_id]) == 1
+
+    again = await linkedin_backfill.load_linkedin_backfill_plan(db)
+    assert again["summary"]["eligible"] == 0
+    second = await linkedin_backfill.apply_linkedin_backfill_plan(db, again)
+    assert second["leads_created"] == 0
+    assert second["leads_linked"] == 0
+
+
+@pytest.mark.asyncio
+async def test_linkedin_backfill_links_existing_lead_by_profile_url(db):
+    user = await _user(db)
+    lead = await _lead(db, url="https://www.linkedin.com/in/lead-existente", name="Lead Existente")
+    conversation = LinkedInConversationORM(
+        user_id=str(user.id),
+        thread_key="thread:existing",
+        thread_url="https://www.linkedin.com/messaging/thread/existing/",
+        participant_name="Lead Existente",
+        participant_linkedin_url="https://www.linkedin.com/in/lead-existente",
+        connection_degree="1st",
+    )
+    db.add(conversation)
+    await db.flush()
+    plan = await linkedin_backfill.load_linkedin_backfill_plan(db)
+    assert plan["summary"]["eligible"] == 1
+    assert plan["summary"]["link"] == 1
+    assert plan["eligible"][0]["existing_lead_id"] == str(lead.id)
+    result = await linkedin_backfill.apply_linkedin_backfill_plan(db, plan)
+    assert result["leads_linked"] == 1
+    assert result["leads_created"] == 0
+    assert conversation.lead_id == lead.id
 
 
 @pytest.mark.asyncio
