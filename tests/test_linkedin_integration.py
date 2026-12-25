@@ -395,7 +395,25 @@ async def test_list_new_leads_returns_only_accepted_connections_and_counts_statu
             "linkedin_degree": "1st",
         },
     )
-    db.add_all([accepted_tag, invited_accepted, invited_pending, regular_first])
+    accepted_tag.tags = ["convite-enviado", "conexao-aceita"]
+    invited_accepted.contact_info = {
+        "linkedin": "https://www.linkedin.com/in/invited-accepted",
+        "linkedin_degree": "1st",
+        "linkedin_connected_at": "2026-12-24",
+    }
+    legacy_accepted = LeadORM(
+        name="Legacy Accepted",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.CONTACTED,
+        tags=["conexao-aceita"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/legacy-accepted",
+            "linkedin_degree": "1st",
+        },
+    )
+    db.add_all(
+        [accepted_tag, invited_accepted, invited_pending, regular_first, legacy_accepted]
+    )
     await db.flush()
     leads = await service.list_new_leads(db, user)
     assert {lead.name for lead in leads} == {"Accepted Tag", "Invited Accepted"}
@@ -404,6 +422,10 @@ async def test_list_new_leads_returns_only_accepted_connections_and_counts_statu
     assert accepted_payload["stage"] == "contacted"
     assert accepted_payload["connection_degree"] == "1st"
     assert accepted_payload["connected_at"] == "2026-12-24"
+    invited_payload = next(
+        item for item in serialized if item["name"] == "Invited Accepted"
+    )
+    assert invited_payload["connected_at"] == "2026-12-24"
     status = await service.get_status(db, user)
     assert status["new_leads"] == 2
 

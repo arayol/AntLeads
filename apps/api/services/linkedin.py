@@ -1525,10 +1525,12 @@ async def list_actions(
 
 def _is_new_accepted_lead(lead: LeadORM) -> bool:
     tags = {str(tag) for tag in (lead.tags or [])}
-    if "conexao-aceita" in tags:
-        return True
+    # "Novos leads" means invites sent through uPlay Leads that were later accepted.
+    # Legacy/imported connections tagged only conexao-aceita are not new invited leads.
     if "convite-enviado" not in tags:
         return False
+    if "conexao-aceita" in tags:
+        return True
     info = lead.contact_info or {}
     return normalize_connection_degree(info.get("linkedin_degree")) == DEGREE_FIRST
 
@@ -1557,7 +1559,7 @@ def serialize_new_lead(lead: LeadORM) -> dict:
 async def list_new_leads(
     db: AsyncSession, user: UserORM, *, limit: int = 100
 ) -> list[LeadORM]:
-    """Leads whose invite was accepted (tag conexao-aceita or invited + 1st degree)."""
+    """Leads invited through uPlay Leads that accepted (convite-enviado + 1st degree)."""
     result = await db.execute(select(LeadORM).order_by(LeadORM.updated_at.desc()))
     accepted = [lead for lead in result.scalars().all() if _is_new_accepted_lead(lead)]
     return accepted[: max(1, min(limit, 200))]

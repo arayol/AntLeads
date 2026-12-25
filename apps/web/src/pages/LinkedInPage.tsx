@@ -643,9 +643,9 @@ export default function LinkedInPage() {
         <div className="ln-card">
           <div className="ln-card-title">Novos leads — convites aceitos</div>
           <p className="ln-hint">
-            Leads que aceitaram o convite de conexão (passaram a 1º grau ou receberam a tag
-            “conexao-aceita” pela verificação de perfil, sincronização de conversas ou captura
-            de dados de contato).
+            Leads convidados pelo uPlay Leads (tag “convite-enviado”) que depois aceitaram o
+            convite e passaram a 1º grau (tag “conexao-aceita” ou grau 1º detectado pela
+            verificação de perfil, sincronização de conversas ou captura de dados de contato).
           </p>
           <div className="ln-table-wrap">
             <table className="ln-table">
@@ -697,8 +697,10 @@ export default function LinkedInPage() {
           </div>
           {!newLeadsQuery.isLoading && (newLeadsQuery.data || []).length === 0 && (
             <p className="ln-muted">
-              Nenhum lead novo por aceite de convite ainda. Convide perfis pela aba “Perfis da
-              busca” e use “Verificar conexão” ou sincronize as conversas para detectar o aceite.
+              Nenhum lead convidado pelo CRM aceitou o convite ainda. Envie convites pela aba
+              “Perfis da busca” e use “Verificar conexão” ou sincronize as conversas para
+              detectar o aceite. Conexões antigas/importadas que só têm a tag
+              “conexao-aceita” não entram aqui.
             </p>
           )}
         </div>

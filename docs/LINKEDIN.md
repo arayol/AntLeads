@@ -153,8 +153,9 @@ manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
 - Concluído com sucesso → toque “Convite de conexão enviado”, tag `convite-enviado` e
   etapa `new → contacted`.
 - Aceite detectado (grau passa a `1st` via verificação, sincronização de conversa ou captura
-  de dados do perfil) → tag `conexao-aceita` e o lead aparece na aba **Novos leads** do
-  `/linkedin` (`GET /linkedin/new-leads`).
+  de dados do perfil) → tag `conexao-aceita`. O lead aparece na aba **Novos leads** do
+  `/linkedin` (`GET /linkedin/new-leads`) somente quando também possui `convite-enviado`,
+  ou seja, quando o convite foi enviado pelo uPlay Leads.
 - Limite diário padrão: 10 convites.
 
 ## Guardas e segurança
@@ -195,7 +196,7 @@ Prefixo: `/api/v1/linkedin`. Aceita sessão do dashboard ou `Authorization: Bear
 | POST | `/actions/{id}/cancel` | linkedin:write | Cancela ação pendente/na fila |
 | POST | `/actions/{id}/claim` | linkedin:write | Extensão reivindica a próxima ação |
 | POST | `/actions/{id}/complete` | linkedin:write | Extensão reporta resultado |
-| GET | `/new-leads` | linkedin:read | Leads que aceitaram convite (tag `conexao-aceita` ou convite enviado + 1º grau) |
+| GET | `/new-leads` | linkedin:read | Leads convidados pelo CRM que aceitaram (`convite-enviado` + `conexao-aceita`/1º grau) |
 | GET | `/discoveries` | linkedin:read | Perfis descobertos na busca |
 | POST | `/discoveries` | linkedin:write | Captura perfis da busca |
 | POST | `/discoveries/{id}/import` | linkedin:write | Importa como lead |
