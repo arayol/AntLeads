@@ -1691,9 +1691,14 @@
     const all = new Map();
     const mergeApi = () => {
       for (const [url, entry] of apiCaptured.conversations.entries()) {
-        const normalized = unreadFilterActive
-          ? { ...entry, url, unread: true, unread_count: entry.unread_count || 1 }
-          : { ...entry, url };
+        // API responses carry authoritative read/unread state; only DOM rows in the
+        // unread filter need to be forced unread because the DOM lacks that metadata.
+        const normalized = {
+          ...entry,
+          url,
+          unread: Boolean(entry.unread),
+          unread_count: Math.max(0, Number(entry.unread_count) || 0),
+        };
         const existing = all.get(url);
         if (!existing) {
           all.set(url, normalized);
