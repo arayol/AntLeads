@@ -92,6 +92,10 @@ ACTIVE_ACTION_STATUSES = {
 MESSAGE_MAX_LENGTH = 3000
 INVITE_NOTE_MAX_LENGTH = 300
 STALE_EXECUTING_MINUTES = 15
+AUTO_VERIFY_COOLDOWN = timedelta(hours=12)
+AUTO_VERIFY_MAX_PER_HEARTBEAT = 2
+AUTO_VERIFY_MAX_PER_HOUR = 6
+AUTO_VERIFY_MAX_INVITE_AGE = timedelta(days=60)
 
 
 class LinkedInError(Exception):
@@ -287,10 +291,12 @@ async def heartbeat(db: AsyncSession, user: UserORM, payload: LinkedInHeartbeatR
         settings.browser = payload.browser.strip()[:120]
     settings.updated_at = now
     await db.flush()
+    auto_verify_queued = await enqueue_due_invite_verifications(db, user, settings, now)
     return {
         "server_time": now.isoformat(),
         "enabled": bool(settings.enabled),
         "settings": serialize_settings(settings),
+        "auto_verify_queued": auto_verify_queued,
     }
 
 
@@ -1305,6 +1311,77 @@ async def create_action(
     db.add(action)
     await db.flush()
     return action
+
+
+async def enqueue_due_invite_verifications(
+    db: AsyncSession, user: UserORM, settings: LinkedInSettingsORM, now: datetime
+) -> int:
+    """Queue read-only profile degree checks for invites awaiting acceptance."""
+    if not settings.enabled:
+        return 0
+    recent_count = await _count_actions_since(
+        db, str(user.id), LinkedInActionType.VERIFY.value, now - timedelta(hours=1)
+    )
+    if recent_count >= AUTO_VERIFY_MAX_PER_HOUR:
+        return 0
+    result = await db.execute(select(LeadORM).order_by(LeadORM.created_at))
+    queued = 0
+    for lead in result.scalars().all():
+        if queued >= AUTO_VERIFY_MAX_PER_HEARTBEAT:
+            break
+        if recent_count + queued >= AUTO_VERIFY_MAX_PER_HOUR:
+            break
+        tags = {str(tag) for tag in (lead.tags or [])}
+        if "convite-enviado" not in tags or "conexao-aceita" in tags:
+            continue
+        info = lead.contact_info or {}
+        if normalize_connection_degree(info.get("linkedin_degree")) == DEGREE_FIRST:
+            continue
+        profile_url = canonical_linkedin_profile_url(info.get("linkedin"))
+        if not profile_url:
+            continue
+        invite_result = await db.execute(
+            select(LinkedInActionORM.executed_at)
+            .where(
+                LinkedInActionORM.user_id == str(user.id),
+                LinkedInActionORM.lead_id == lead.id,
+                LinkedInActionORM.action_type == LinkedInActionType.INVITE.value,
+                LinkedInActionORM.status == LinkedInActionStatus.DONE.value,
+            )
+            .order_by(LinkedInActionORM.executed_at.desc())
+            .limit(1)
+        )
+        invited_at = _to_naive_utc(invite_result.scalar_one_or_none())
+        if invited_at is None:
+            continue
+        if now - invited_at > AUTO_VERIFY_MAX_INVITE_AGE:
+            continue
+        if await _has_active_action(
+            db, str(user.id), LinkedInActionType.VERIFY.value, lead_id=lead.id
+        ):
+            continue
+        last_verify_result = await db.execute(
+            select(func.max(LinkedInActionORM.created_at)).where(
+                LinkedInActionORM.user_id == str(user.id),
+                LinkedInActionORM.lead_id == lead.id,
+                LinkedInActionORM.action_type == LinkedInActionType.VERIFY.value,
+            )
+        )
+        last_verify_at = _to_naive_utc(last_verify_result.scalar_one_or_none())
+        if last_verify_at is not None and now - last_verify_at < AUTO_VERIFY_COOLDOWN:
+            continue
+        bucket = int(now.timestamp() // AUTO_VERIFY_COOLDOWN.total_seconds())
+        await create_action(
+            db,
+            user,
+            LinkedInActionCreateRequest(
+                action_type=LinkedInActionType.VERIFY,
+                lead_id=lead.id,
+                idempotency_key=f"auto-verify:{lead.id}:{bucket}",
+            ),
+        )
+        queued += 1
+    return queued
 
 
 async def approve_action(db: AsyncSession, user: UserORM, action_id: UUID) -> LinkedInActionORM:

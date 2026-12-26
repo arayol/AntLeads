@@ -42,6 +42,7 @@ from packages.core.schemas.linkedin import (
     LinkedInConversationSync,
     LinkedInDiscoveryProfile,
     LinkedInDiscoveryRequest,
+    LinkedInHeartbeatRequest,
     LinkedInMessageInput,
     LinkedInProfileContactRequest,
     LinkedInSettingsUpdate,
@@ -982,6 +983,116 @@ async def test_verify_action_updates_degree_and_tags_network_acceptance(db):
     assert refreshed.contact_info["linkedin_degree"] == "1st"
     assert "conexao-aceita" in refreshed.tags
     assert refreshed.contact_info["linkedin_connected_at"]
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_auto_verifies_invited_leads_periodically_until_accepted(db, monkeypatch):
+    user = await _user(db)
+    lead = await _lead(db, degree="2nd")
+    invite = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.INVITE,
+            lead_id=lead.id,
+            auto_approve=True,
+        ),
+    )
+    await service.claim_action(db, user, invite.id)
+    await service.complete_action(
+        db,
+        user,
+        invite.id,
+        LinkedInActionResult(status="done", sent_at=service._utcnow()),
+    )
+    await db.flush()
+    assert "convite-enviado" in lead.tags
+
+    first = await service.heartbeat(db, user, LinkedInHeartbeatRequest(extension_version="0.3.12"))
+    assert first["auto_verify_queued"] == 1
+    verify_actions = await service.list_actions(db, user, action_type="verify")
+    assert len(verify_actions) == 1
+    verify = verify_actions[0]
+    assert verify.status == "queued"
+    assert str(verify.lead_id) == str(lead.id)
+    assert verify.payload["profile_url"] == lead.contact_info["linkedin"]
+
+    repeated = await service.heartbeat(
+        db, user, LinkedInHeartbeatRequest(extension_version="0.3.12")
+    )
+    assert repeated["auto_verify_queued"] == 0
+    await service.claim_action(db, user, verify.id)
+    await service.complete_action(
+        db,
+        user,
+        verify.id,
+        LinkedInActionResult(
+            status="done", connection_degree="2nd", sent_at=service._utcnow()
+        ),
+    )
+    await db.flush()
+    still_pending = await service.heartbeat(
+        db, user, LinkedInHeartbeatRequest(extension_version="0.3.12")
+    )
+    assert still_pending["auto_verify_queued"] == 0
+
+    base_now = service._utcnow()
+    monkeypatch.setattr(service, "_utcnow", lambda: base_now + timedelta(hours=13))
+    due_again = await service.heartbeat(
+        db, user, LinkedInHeartbeatRequest(extension_version="0.3.12")
+    )
+    assert due_again["auto_verify_queued"] == 1
+    verify_actions = await service.list_actions(db, user, action_type="verify")
+    second_verify = next(action for action in verify_actions if action.status == "queued")
+    await service.claim_action(db, user, second_verify.id)
+    await service.complete_action(
+        db,
+        user,
+        second_verify.id,
+        LinkedInActionResult(status="done", connection_degree="1º grau", sent_at=service._utcnow()),
+    )
+    await db.flush()
+    assert "conexao-aceita" in lead.tags
+    assert lead.contact_info["linkedin_degree"] == "1st"
+    accepted = await service.heartbeat(
+        db, user, LinkedInHeartbeatRequest(extension_version="0.3.12")
+    )
+    assert accepted["auto_verify_queued"] == 0
+    assert len(await service.list_actions(db, user, action_type="verify")) == 2
+
+
+@pytest.mark.asyncio
+async def test_auto_verify_skips_stale_invites_and_uninvited_leads(db):
+    user = await _user(db)
+    stale_lead = await _lead(
+        db, url="https://www.linkedin.com/in/stale-lead", degree="2nd", name="Stale"
+    )
+    stale_lead.tags = ["convite-enviado"]
+    stale_invite = await service.create_action(
+        db,
+        user,
+        LinkedInActionCreateRequest(
+            action_type=LinkedInActionType.INVITE,
+            lead_id=stale_lead.id,
+            auto_approve=True,
+        ),
+    )
+    await service.claim_action(db, user, stale_invite.id)
+    await service.complete_action(
+        db,
+        user,
+        stale_invite.id,
+        LinkedInActionResult(status="done", sent_at=service._utcnow()),
+    )
+    stale_invite.executed_at = service._utcnow() - timedelta(days=61)
+    uninvited = await _lead(
+        db, url="https://www.linkedin.com/in/uninvited", degree="2nd", name="Uninvited"
+    )
+    uninvited.tags = []
+    await db.flush()
+    result = await service.heartbeat(db, user, LinkedInHeartbeatRequest(extension_version="0.3.12"))
+    assert result["auto_verify_queued"] == 0
+    assert await service.list_actions(db, user, action_type="verify") == []
 
 
 @pytest.mark.asyncio

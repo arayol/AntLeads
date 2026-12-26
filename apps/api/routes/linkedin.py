@@ -102,6 +102,9 @@ async def heartbeat(
 ):
     result = await linkedin_service.heartbeat(db, user, payload)
     await db.commit()
+    queued = result.get("auto_verify_queued", 0)
+    if queued:
+        logger.info("linkedin auto-verify queued=%d user=%s", queued, user.id)
     return result
 
 

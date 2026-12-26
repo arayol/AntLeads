@@ -156,6 +156,11 @@ manualmente na tela LinkedIn (“Criar lead”) ou automaticamente ao ativar
   de dados do perfil) → tag `conexao-aceita`. O lead aparece na aba **Novos leads** do
   `/linkedin` (`GET /linkedin/new-leads`) somente quando também possui `convite-enviado`,
   ou seja, quando o convite foi enviado pelo uPlay Leads.
+- **Verificação automática:** a cada heartbeat da extensão o backend agenda verificações
+  somente-leitura de grau para leads com `convite-enviado` que ainda não aceitaram. São no
+  máximo 2 ações `verify` por heartbeat e 6 por hora, com intervalo de 12 h por lead e
+  limite de 60 dias após o envio do convite. Quando o grau `1st` é detectado, o lead recebe
+  `conexao-aceita` e entra em **Novos leads** sem ação manual.
 - Limite diário padrão: 10 convites.
 
 ## Guardas e segurança
