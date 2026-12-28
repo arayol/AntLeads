@@ -61,6 +61,15 @@ class LeadORM(Base):
     stage = Column(Enum(LeadStage), nullable=False, default=LeadStage.NEW, index=True)
     priority = Column(Enum(LeadPriority), nullable=False, default=LeadPriority.MEDIUM, index=True)
     score = Column(Integer, default=0, nullable=False)
+    score_auto = Column(Integer, nullable=True)
+    score_override = Column(Integer, nullable=True)
+    score_override_reason = Column(String(500), nullable=True)
+    score_override_by = Column(String(120), nullable=True)
+    score_override_at = Column(DateTime, nullable=True)
+    score_version = Column(Integer, nullable=True)
+    score_config_version = Column(Integer, nullable=True)
+    score_breakdown = Column(JSON, nullable=True)
+    scored_at = Column(DateTime, nullable=True)
     decision_role = Column(String(20), nullable=False, default=DecisionRole.OTHER.value)
 
     # Company grouping (Phase 2): nullable so old leads can stay unlinked until migration
@@ -454,3 +463,63 @@ class WidgetORM(Base):
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
+
+
+class ScoringConfigVersionORM(Base):
+    """Versioned snapshot of scoring weights, decay rules and ICP segments."""
+
+    __tablename__ = "scoring_config_versions"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    version = Column(Integer, nullable=False, unique=True, index=True)
+    config = Column(JSON, nullable=False, default=dict)
+    created_by = Column(String(120), nullable=True)
+    change_summary = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+
+
+class LeadScoreAuditORM(Base):
+    """Audit trail for automatic recalculations and manual score adjustments."""
+
+    __tablename__ = "lead_score_audits"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    audit_type = Column(String(30), nullable=False, default="recalculation")
+    previous_score = Column(Integer, nullable=True)
+    new_score = Column(Integer, nullable=False, default=0)
+    band = Column(String(20), nullable=True)
+    score_version = Column(Integer, nullable=False, default=1)
+    config_version = Column(Integer, nullable=False, default=1)
+    components = Column(JSON, nullable=False, default=dict)
+    reason = Column(String(500), nullable=True)
+    changed_by = Column(String(120), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class LinkedInReplyAnalysisORM(Base):
+    """LLM classification of a lead reply, used by the response score component."""
+
+    __tablename__ = "linkedin_reply_analyses"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    conversation_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("linkedin_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    message_id = Column(PGUUID(as_uuid=True), nullable=True, index=True)
+    classification = Column(String(30), nullable=False)
+    subtype = Column(String(40), nullable=True)
+    confidence = Column(Float, nullable=True)
+    evidence = Column(Text, nullable=True)
+    response_at = Column(DateTime, nullable=True, index=True)
+    model = Column(String(80), nullable=True)
+    prompt_version = Column(String(40), nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)

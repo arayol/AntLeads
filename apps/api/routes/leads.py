@@ -293,6 +293,7 @@ async def update_lead(
     lead_id: UUID,
     request: LeadUpdateRequest,
     db: AsyncSession = Depends(get_db),
+    http_request: Request = None,
 ):
     """Update a lead and auto-create tasks on stage transitions."""
     result = await db.execute(select(LeadORM).where(LeadORM.id == lead_id))
@@ -303,11 +304,24 @@ async def update_lead(
 
     # Track old stage for automation
     old_stage = lead_orm.stage
+    original_score = int(lead_orm.score or 0)
 
     # Update fields; company-owned negotiation fields are delegated below.
     update_data = request.model_dump(exclude_unset=True)
     touches = request.touches
     update_data.pop("touches", None)
+    manual_score = update_data.pop("score", None)
+    manual_score_reason = update_data.pop("score_reason", None)
+    score_affecting_change = any(
+        field in update_data
+        for field in ("stage", "estimated_value", "contact_info", "decision_role")
+    )
+    session_user_id = http_request.session.get("user_id") if http_request else None
+    acting_username = "system"
+    if session_user_id:
+        acting_user = await db.get(UserORM, session_user_id)
+        if acting_user is not None:
+            acting_username = acting_user.username
     negotiation_updates = {
         field: update_data.pop(field) for field in list(update_data) if field in NEGOTIATION_FIELDS
     }
@@ -378,6 +392,30 @@ async def update_lead(
         lead_orm.closed_at = datetime.utcnow()
 
     lead_orm.updated_at = datetime.utcnow()
+
+    if score_affecting_change:
+        from apps.api.services.scoring import recalculate_lead_ids
+
+        await recalculate_lead_ids(
+            db,
+            [lead_orm.id],
+            username=acting_username,
+            reason="Atualização do lead",
+        )
+    if manual_score is not None and int(manual_score) != original_score:
+        from apps.api.services.scoring import set_manual_score
+
+        try:
+            await set_manual_score(
+                db,
+                lead_orm,
+                score=int(manual_score),
+                reason=(manual_score_reason or "Ajuste manual pela tela de leads"),
+                username=acting_username,
+            )
+        except ValueError as exc:
+            await db.rollback()
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     await db.commit()
 

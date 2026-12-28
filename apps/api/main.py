@@ -23,6 +23,7 @@ from apps.api.routes import (
     leads,
     linkedin,
     mcp_keys,
+    scoring,
     tasks,
     team,
     widgets,
@@ -109,6 +110,29 @@ async def ensure_linkedin_schema():
             )
 
 
+async def ensure_scoring_schema():
+    """Add versioned scoring/override columns to existing leads tables."""
+    async with engine.begin() as conn:
+        result = await conn.execute(text("PRAGMA table_info(leads)"))
+        columns = {row[1] for row in result.fetchall()}
+        if not columns:
+            return
+        additions = [
+            ("score_auto", "INTEGER"),
+            ("score_override", "INTEGER"),
+            ("score_override_reason", "VARCHAR(500)"),
+            ("score_override_by", "VARCHAR(120)"),
+            ("score_override_at", "DATETIME"),
+            ("score_version", "INTEGER"),
+            ("score_config_version", "INTEGER"),
+            ("score_breakdown", "JSON"),
+            ("scored_at", "DATETIME"),
+        ]
+        for name, ddl in additions:
+            if name not in columns:
+                await conn.execute(text(f"ALTER TABLE leads ADD COLUMN {name} {ddl}"))
+
+
 async def ensure_lead_schema():
     """Add lead funnel columns to existing SQLite leads tables."""
     async with engine.begin() as conn:
@@ -153,6 +177,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     await ensure_auth_schema()
     await ensure_linkedin_schema()
+    await ensure_scoring_schema()
     await ensure_lead_schema()
     await ensure_company_schema(engine)
     await ensure_phase3_schema(engine)
@@ -266,6 +291,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
+app.include_router(scoring.router, prefix="/api/v1/scoring", tags=["scoring"])
 app.include_router(companies.router, prefix="/api/v1/companies", tags=["companies"])
 app.include_router(data_routes.router, prefix="/api/v1/data", tags=["data"])
 app.include_router(mcp_keys.router, prefix="/api/v1/mcp", tags=["mcp"])

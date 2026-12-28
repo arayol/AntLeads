@@ -697,10 +697,10 @@ export default function LeadsPage() {
                               <div className="lf-row">
                                 <span className="lf-t">{lead.name}</span>
                                 <span
-                                  className={`lf-pts${lead.score >= 75 ? ' hi' : ''}`}
+                                  className={`lf-pts${lead.stage !== 'new' && lead.score >= 75 ? ' hi' : ''}`}
                                   title={t('Score for fit')}
                                 >
-                                  {lead.score}
+                                  {lead.stage === 'new' ? '—' : lead.score}
                                 </span>
                               </div>
                               <div className="lf-c">
@@ -803,8 +803,8 @@ export default function LeadsPage() {
                           <td>{lead.contact_info?.company ?? ''}</td>
                           <td>{t(lead.source)}</td>
                           <td>
-                            <span className={`lf-pts${lead.score >= 75 ? ' hi' : ''}`}>
-                              {lead.score}
+                            <span className={`lf-pts${lead.stage !== 'new' && lead.score >= 75 ? ' hi' : ''}`}>
+                              {lead.stage === 'new' ? '—' : lead.score}
                             </span>
                           </td>
                           <td className="lf-num">{formatBRL(lead.estimated_value)}</td>
@@ -1252,6 +1252,7 @@ function LeadDrawer({
     lead.estimated_value ? String(lead.estimated_value) : ''
   )
   const [score, setScore] = useState(String(lead.score))
+  const [scoreReason, setScoreReason] = useState('')
   const [leadName, setLeadName] = useState(lead.name ?? '')
   const [jobTitle, setJobTitle] = useState(lead.contact_info?.title ?? '')
   const [companyName, setCompanyName] = useState(lead.contact_info?.company ?? '')
@@ -1303,6 +1304,11 @@ function LeadDrawer({
       notify(t('Score must be between 0 and 100'))
       return
     }
+    const scoreChanged = parsedScore !== lead.score
+    if (scoreChanged && !scoreReason.trim()) {
+      notify('Informe o motivo do ajuste manual da nota.')
+      return
+    }
 
     setSaving(true)
     try {
@@ -1312,6 +1318,7 @@ function LeadDrawer({
         owner: owner || null,
         estimated_value: parseMoneyBR(value),
         score: parsedScore,
+        score_reason: scoreChanged ? scoreReason.trim() : null,
         contact_info: {
           ...lead.contact_info,
           title: jobTitle.trim(),
@@ -1517,15 +1524,26 @@ function LeadDrawer({
               onChange={(event) => setValue(event.target.value)}
             />
           </div>
-          <div>
-            <label htmlFor="d-score">{t('Score (0 to 100)')}</label>
-            <input
-              id="d-score"
-              inputMode="numeric"
-              value={score}
-              onChange={(event) => setScore(event.target.value)}
-            />
-          </div>
+          {lead.stage !== 'new' && (
+            <div>
+              <label htmlFor="d-score">{t('Score (0 to 100)')}</label>
+              <input
+                id="d-score"
+                inputMode="numeric"
+                value={score}
+                onChange={(event) => setScore(event.target.value)}
+              />
+              {score !== String(lead.score) && (
+                <input
+                  style={{ marginTop: 6 }}
+                  type="text"
+                  placeholder="Motivo do ajuste manual da nota"
+                  value={scoreReason}
+                  onChange={(event) => setScoreReason(event.target.value)}
+                />
+              )}
+            </div>
+          )}
         </div>
 
         <div className="lf-section">

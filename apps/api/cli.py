@@ -229,6 +229,71 @@ async def _run_linkedin_repair(
     print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
+async def _run_scoring_dry_run(report_file: str | None) -> None:
+    from apps.api.services.scoring import build_dry_run_report
+
+    if not report_file:
+        raise ValueError("--report-file is required with scoring-dry-run")
+    async with AsyncSessionLocal() as session:
+        report = await build_dry_run_report(session)
+        await session.commit()
+    target = Path(report_file)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(report, indent=2, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "mode": "dry-run",
+                "report_file": str(target),
+                "report_hash": report["report_hash"],
+                "config_version": report["config_version"],
+                "config_hash": report["config_hash"],
+                "stored_current": report["stored_current"]["overall"],
+                "new": report["new"]["overall"],
+                "changes": {
+                    "changed": report["changes"]["changed"],
+                    "increased": report["changes"]["increased"],
+                    "decreased": report["changes"]["decreased"],
+                },
+                "unknown_sectors": len(report["unknown_sectors"]["sectors"]),
+                "analyses_available": report["analyses_available"],
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+
+
+async def _run_scoring_apply(confirm_report: str | None) -> None:
+    from apps.api.services.scoring import (
+        apply_current_config_to_base,
+        config_hash,
+        get_latest_scoring_config,
+        validate_scoring_config,
+    )
+
+    if not confirm_report:
+        raise ValueError("--confirm-report is required with scoring-apply")
+    report_path = Path(confirm_report)
+    if not report_path.is_file():
+        raise ValueError(f"confirmed report not found: {confirm_report}")
+    reviewed = json.loads(report_path.read_text())
+    if reviewed.get("mode") != "dry-run":
+        raise ValueError("--confirm-report must point to a scoring dry-run report")
+    async with AsyncSessionLocal() as session:
+        current = await get_latest_scoring_config(session)
+        current_config = validate_scoring_config(current.config)
+        if reviewed.get("config_version") != current.version or reviewed.get(
+            "config_hash"
+        ) != config_hash(current_config):
+            raise ValueError(
+                "confirmed scoring report is stale (config changed); run scoring-dry-run again"
+            )
+        result = await apply_current_config_to_base(session, username="system")
+        await session.commit()
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="antleads-admin")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -270,6 +335,16 @@ def main(argv=None) -> int:
     repair_mode.add_argument("--apply", action="store_true")
     linkedin_repair.add_argument("--report-file")
     linkedin_repair.add_argument("--confirm-report")
+    scoring_dry = sub.add_parser(
+        "scoring-dry-run",
+        help="compare current stored scores with the versioned scoring engine (no data changes)",
+    )
+    scoring_dry.add_argument("--report-file", required=True)
+    scoring_apply = sub.add_parser(
+        "scoring-apply",
+        help="apply the current scoring configuration to all leads (requires confirmed dry-run report)",
+    )
+    scoring_apply.add_argument("--confirm-report", required=True)
     args = parser.parse_args(argv)
     if args.command == "create-admin":
         try:
@@ -316,6 +391,18 @@ def main(argv=None) -> int:
                     confirm_report=args.confirm_report,
                 )
             )
+        except (ValueError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    elif args.command == "scoring-dry-run":
+        try:
+            asyncio.run(_run_scoring_dry_run(args.report_file))
+        except (ValueError, RuntimeError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+    elif args.command == "scoring-apply":
+        try:
+            asyncio.run(_run_scoring_apply(args.confirm_report))
         except (ValueError, RuntimeError) as exc:
             print(f"Error: {exc}", file=sys.stderr)
             return 1

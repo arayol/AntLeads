@@ -133,6 +133,7 @@ export interface Lead {
   stage: LeadStage
   priority: LeadPriority
   score: number
+  score_reason?: string | null
   contact_info: ContactInfo
   tags: string[]
   product_interest?: string
@@ -339,4 +340,70 @@ export interface LinkedInCandidate {
   lead_id?: string | null
   created_at?: string | null
   updated_at?: string | null
+}
+
+export interface IcpSegment {
+  name: string
+  synonyms: string[]
+  level: 'high' | 'medium' | 'low'
+  custom_score?: number | null
+  active: boolean
+}
+
+export interface ScoringConfig {
+  score_version: number
+  bands: { warm: number; hot: number; priority: number }
+  components: {
+    role: { weights: Record<string, number> }
+    market: { weights: Record<string, number> }
+    response: {
+      weights: Record<string, number>
+      decay: { half_after_days: number; zero_after_days: number; half_factor: number }
+    }
+    value: { weights: Record<string, number> }
+    stage: { weights: Record<string, number> }
+  }
+  icp: { segments: IcpSegment[] }
+}
+
+export interface ScoringConfigVersion {
+  id: string
+  version: number
+  config: ScoringConfig
+  config_hash: string
+  created_by?: string | null
+  change_summary?: string | null
+  created_at?: string | null
+}
+
+export interface ScoringDistribution {
+  overall: Record<string, number>
+  by_stage: Record<string, Record<string, number>>
+  scored_leads?: number
+  average_score?: number
+}
+
+export interface ScoringPreview {
+  mode: string
+  current_config_version: number
+  current: ScoringDistribution
+  new: ScoringDistribution
+  band_changes: number
+  changes: {
+    changed: number
+    increased: number
+    decreased: number
+    top_increases: Array<Record<string, unknown>>
+    top_decreases: Array<Record<string, unknown>>
+  }
+  unknown_sectors: {
+    sectors: Array<{ sector: string; leads: number; lead_ids: string[] }>
+    unknown_without_sector: number
+  }
+  candidate_config_hash: string
+}
+
+export interface UnknownSectorQueue {
+  sectors: Array<{ sector: string; leads: number; lead_ids: string[] }>
+  unknown_without_sector: number
 }

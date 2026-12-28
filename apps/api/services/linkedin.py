@@ -46,7 +46,7 @@ from apps.api.services.mcp_keys import (
 from packages.core.models.lead import (
     ContactInfo,
     DecisionRole,
-    Lead,
+    LeadPriority,
     LeadSource,
     LeadStage,
 )
@@ -74,8 +74,6 @@ from packages.core.schemas.linkedin import (
     LinkedInSettingsUpdate,
     LinkedInSyncRequest,
 )
-from packages.ml.lead_scoring import auto_tag_lead, score_lead, suggest_lead_priority
-
 STAGE_ORDER = {
     LeadStage.NEW: 0,
     LeadStage.CONTACTED: 1,
@@ -352,26 +350,17 @@ async def _create_lead_record(
         title=headline,
         city=location,
     )
-    temp_lead = Lead(
-        name=name,
-        source=LeadSource.LINKEDIN,
-        stage=LeadStage.NEW,
-        contact_info=contact_info,
-        tags=list(tags or []),
-    )
-    score = score_lead(temp_lead)
-    temp_lead.score = score
-    all_tags = list(dict.fromkeys([*(tags or []), *auto_tag_lead(temp_lead)]))
     now = _utcnow()
     lead = LeadORM(
         name=name.strip()[:200],
         source=LeadSource.LINKEDIN,
         stage=LeadStage.NEW,
-        priority=suggest_lead_priority(temp_lead),
-        score=score,
+        priority=LeadPriority.LOW,
+        score=0,
+        score_auto=0,
         decision_role=DecisionRole.OTHER.value,
         contact_info=contact_info.model_dump(exclude_none=True),
-        tags=all_tags,
+        tags=list(dict.fromkeys(tags or [])),
         owner=owner if owner is not None else user.username,
         created_at=now,
         updated_at=now,
@@ -684,6 +673,7 @@ async def _ingest_conversation(
         "leads_created": 0,
         "leads_linked": 0,
         "touches_created": 0,
+        "_lead_id": None,
     }
     participant_url = canonical_linkedin_profile_url(payload.participant_linkedin_url)
     thread_key = _thread_key_for(payload, participant_url)
@@ -801,6 +791,7 @@ async def _ingest_conversation(
             _set_lead_contact_info(lead, **updates)
             lead.updated_at = now
 
+    stats["_lead_id"] = str(lead.id) if lead is not None else None
     effective_degree = _effective_degree(conversation, lead)
     if settings.only_network and effective_degree and effective_degree != DEGREE_FIRST:
         # Reading is restricted to the network: keep the thread row for audit, but do not
@@ -885,6 +876,7 @@ async def sync_conversations(db: AsyncSession, user: UserORM, payload: LinkedInS
         "touches_created": 0,
     }
     stage_changes: dict[str, dict] = {}
+    scored_lead_ids: list[UUID] = []
     for conversation in payload.conversations:
         result = await _ingest_conversation(
             db, user=user, settings=settings, payload=conversation, now=now
@@ -893,6 +885,18 @@ async def sync_conversations(db: AsyncSession, user: UserORM, payload: LinkedInS
             totals[key] += int(result.get(key, 0))
         for change in result.get("_stage_changes", []):
             _merge_stage_changes(stage_changes, change)
+        if result.get("_lead_id"):
+            scored_lead_ids.append(UUID(result["_lead_id"]))
+    if scored_lead_ids:
+        from apps.api.services.scoring import recalculate_lead_ids
+
+        await recalculate_lead_ids(
+            db,
+            scored_lead_ids,
+            username=user.username,
+            reason="Sincronização de conversa LinkedIn",
+            now=now,
+        )
     return {**totals, "_stage_changes": list(stage_changes.values())}
 
 

@@ -238,6 +238,15 @@ async def complete_action(
     result = await linkedin_service.complete_action(db, user, action_id, payload)
     stage_changes = result.pop("_stage_changes", [])
     action = result["action"]
+    if action.lead_id:
+        from apps.api.services.scoring import recalculate_lead_ids
+
+        await recalculate_lead_ids(
+            db,
+            [action.lead_id],
+            username=user.username,
+            reason="Ação LinkedIn concluída",
+        )
     await db.commit()
     await linkedin_service.trigger_stage_tasks(db, stage_changes)
     return linkedin_service.serialize_action(action)

@@ -112,3 +112,143 @@
     grid-template-columns: 1fr;
   }
 }
+
+.scoring-section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.scoring-card {
+  border: 1px solid var(--color-gray-200);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--color-surface);
+}
+
+.scoring-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.scoring-card-head h2,
+.scoring-card-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--color-gray-900);
+}
+
+.scoring-card-head span {
+  font-size: 12px;
+  color: var(--color-gray-500);
+}
+
+.scoring-weight-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.scoring-weight-grid label,
+.scoring-summary-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-gray-700);
+}
+
+.scoring-weight-grid input,
+.scoring-summary-field input,
+.scoring-segment-table input,
+.scoring-segment-table select {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-gray-300);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-gray-900);
+}
+
+.scoring-segment-table input[type='checkbox'] {
+  width: auto;
+  min-height: auto;
+}
+
+.scoring-total {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.scoring-total.ok {
+  background: rgba(16, 185, 129, 0.12);
+  color: rgb(5, 122, 85);
+}
+
+.scoring-total.bad {
+  background: rgba(239, 68, 68, 0.12);
+  color: rgb(185, 28, 28);
+}
+
+.scoring-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.scoring-preview {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scoring-dist-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.scoring-dist-card {
+  border: 1px solid var(--color-gray-200);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.scoring-dist-card h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+}
+
+.scoring-dist-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.scoring-dist-grid div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--color-gray-500);
+}
+
+.scoring-dist-grid strong {
+  font-size: 18px;
+  color: var(--color-gray-900);
+}
+
+@media (max-width: 640px) {
+  .scoring-dist-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -17,6 +17,10 @@ import type {
   LinkedInNewLead,
   LinkedInSettings,
   LinkedInStatus,
+  ScoringConfig,
+  ScoringConfigVersion,
+  ScoringPreview,
+  UnknownSectorQueue,
 } from '../types'
 
 const api = axios.create({
@@ -555,6 +559,60 @@ export const linkedinApi = {
       `/linkedin/discoveries/${id}/invite`,
       payload
     )
+    return data
+  },
+}
+
+
+export const scoringApi = {
+  getConfig: async () => {
+    const { data } = await api.get<{ config: ScoringConfigVersion }>('/scoring/config')
+    return data.config
+  },
+  preview: async (config: ScoringConfig) => {
+    const { data } = await api.post<ScoringPreview>('/scoring/preview', { config })
+    return data
+  },
+  updateConfig: async (payload: {
+    config: ScoringConfig
+    change_summary?: string
+    apply?: boolean
+  }) => {
+    const { data } = await api.put<{
+      config: ScoringConfigVersion
+      applied: { leads_updated: number; audits_created: number } | null
+    }>('/scoring/config', payload)
+    return data
+  },
+  history: async () => {
+    const { data } = await api.get<{ versions: ScoringConfigVersion[] }>('/scoring/history')
+    return data.versions
+  },
+  restore: async (version: number) => {
+    const { data } = await api.post<{ config: ScoringConfigVersion; applied: unknown }>(
+      `/scoring/history/${version}/restore`
+    )
+    return data
+  },
+  unknownSectors: async () => {
+    const { data } = await api.get<UnknownSectorQueue>('/scoring/unknown-sectors')
+    return data
+  },
+  classifyUnknown: async (payload: {
+    sector: string
+    segment_name?: string
+    level?: string
+    custom_score?: number | null
+  }) => {
+    const { data } = await api.post('/scoring/unknown-sectors/classify', payload)
+    return data
+  },
+  adjustLeadScore: async (leadId: string, score: number, reason: string) => {
+    const { data } = await api.post(`/scoring/leads/${leadId}/adjust`, { score, reason })
+    return data
+  },
+  clearLeadScoreAdjustment: async (leadId: string) => {
+    const { data } = await api.delete(`/scoring/leads/${leadId}/adjust`)
     return data
   },
 }

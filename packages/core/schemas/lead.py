@@ -93,6 +93,7 @@ class LeadUpdateRequest(BaseModel):
     stage: LeadStage | None = None
     priority: LeadPriority | None = None
     score: int | None = Field(None, ge=0, le=100)
+    score_reason: str | None = Field(default=None, max_length=500)
     contact_info: ContactInfo | None = None
     tags: list[str] | None = None
     product_interest: str | None = None
