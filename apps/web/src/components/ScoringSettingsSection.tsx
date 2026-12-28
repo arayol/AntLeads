@@ -122,6 +122,11 @@ export default function ScoringSettingsSection() {
     queryClient.invalidateQueries({ queryKey: ['leads'] })
   }
 
+  const isDirty = useMemo(() => {
+    if (!form || !configQuery.data) return false
+    return JSON.stringify(form) !== JSON.stringify(configQuery.data.config)
+  }, [form, configQuery.data])
+
   const previewMutation = useMutation({
     mutationFn: async () => {
       if (!form) throw new Error('Configuração não carregada.')
@@ -134,7 +139,7 @@ export default function ScoringSettingsSection() {
     onSuccess: (data) => {
       setPreview(data)
       setError('')
-      setMessage('Pré-visualização gerada. Confira o impacto antes de salvar.')
+      setMessage('Pré-visualização gerada. Confira o impacto e clique em Salvar configuração para persistir.')
     },
     onError: (err) => {
       setPreview(null)
@@ -152,6 +157,7 @@ export default function ScoringSettingsSection() {
       })
     },
     onSuccess: (result) => {
+      queryClient.setQueryData(['scoring-config'], result.config)
       setForm(cloneConfig(result.config.config))
       setPreview(null)
       setChangeSummary('')
@@ -164,7 +170,6 @@ export default function ScoringSettingsSection() {
               'use o dry-run para revisar o impacto antes de aplicar.'
       )
       invalidate()
-      configQuery.refetch()
     },
     onError: (err) => {
       setError(String((err as Error).message || 'Falha ao salvar configuração.'))
@@ -174,6 +179,7 @@ export default function ScoringSettingsSection() {
   const restoreMutation = useMutation({
     mutationFn: (version: number) => scoringApi.restore(version),
     onSuccess: (result) => {
+      queryClient.setQueryData(['scoring-config'], result.config)
       setForm(cloneConfig(result.config.config))
       setPreview(null)
       setError('')
@@ -181,19 +187,31 @@ export default function ScoringSettingsSection() {
         `Configuração restaurada como versão ${result.config.version}. Nenhum lead foi recalculado até a aplicação.`
       )
       invalidate()
-      configQuery.refetch()
     },
     onError: (err) => setError(String((err as Error).message || 'Falha ao restaurar versão.')),
   })
 
   const classifyMutation = useMutation({
-    mutationFn: (payload: { sector: string; segment_name?: string }) =>
-      scoringApi.classifyUnknown(payload),
-    onSuccess: () => {
+    mutationFn: async (payload: { sector: string; segment_name?: string }) => {
+      if (!form) throw new Error('Configuração não carregada.')
+      if (isDirty) {
+        await scoringApi.updateConfig({
+          config: form,
+          change_summary: 'Alterações salvas antes de classificar setor',
+          apply: false,
+        })
+      }
+      return scoringApi.classifyUnknown(payload)
+    },
+    onSuccess: async () => {
       setError('')
-      setMessage('Setor classificado e notas recalculadas.')
+      setMessage('Setor classificado e nova versão criada. Nenhum lead foi recalculado.')
+      const updated = await scoringApi.getConfig()
+      queryClient.setQueryData(['scoring-config'], updated)
+      setForm(cloneConfig(updated.config))
+      setPreview(null)
       invalidate()
-      configQuery.refetch()
+      unknownQuery.refetch()
     },
     onError: (err) => setError(String((err as Error).message || 'Falha ao classificar setor.')),
   })
@@ -295,10 +313,29 @@ export default function ScoringSettingsSection() {
               {formatDate(configQuery.data?.created_at)}
             </p>
           </div>
-          <span className={`scoring-total${total === 100 ? ' ok' : ' bad'}`}>
-            Soma máxima: {total}/100
-          </span>
+          <div className="scoring-head-actions">
+            {isDirty && <span className="scoring-unsaved">Alterações não salvas</span>}
+            <span className={`scoring-total${total === 100 ? ' ok' : ' bad'}`}>
+              Soma máxima: {total}/100
+            </span>
+            {isDirty && (
+              <button
+                type="button"
+                className="ln-btn ln-btn-primary"
+                onClick={() => saveMutation.mutate()}
+                disabled={saveMutation.isPending || total !== 100}
+              >
+                <Save size={14} /> Salvar alterações
+              </button>
+            )}
+          </div>
         </div>
+        {isDirty && (
+          <div className="ln-alert scoring-unsaved-alert">
+            As alterações de aderência, nota própria e sinônimos só são salvas ao clicar em
+            Salvar configuração. Recarregar a página antes disso descarta o que não foi salvo.
+          </div>
+        )}
         {error && <div className="ln-alert ln-alert-error">{error}</div>}
         {message && <div className="ln-alert ln-alert-ok">{message}</div>}
       </div>
@@ -328,7 +365,7 @@ export default function ScoringSettingsSection() {
             </thead>
             <tbody>
               {segments.map((segment, index) => (
-                <tr key={`${index}-${segment.name}`}>
+                <tr key={index}>
                   <td>
                     <input
                       type="text"
@@ -488,6 +525,10 @@ export default function ScoringSettingsSection() {
           <h3>Pré-visualização e salvamento</h3>
           <span>valide o impacto antes de recalcular</span>
         </div>
+        <p className="ln-hint">
+          A pré-visualização é opcional. Salvar configuração cria uma nova versão sem recalcular
+          os leads.
+        </p>
         <label className="scoring-summary-field">
           <span>Resumo da alteração</span>
           <input
@@ -518,8 +559,7 @@ export default function ScoringSettingsSection() {
             type="button"
             className="ln-btn ln-btn-primary"
             onClick={() => saveMutation.mutate()}
-            disabled={!preview || saveMutation.isPending || total !== 100}
-            title={!preview ? 'Gere a pré-visualização primeiro' : ''}
+            disabled={saveMutation.isPending || total !== 100}
           >
             <Save size={14} /> {applyOnSave ? 'Salvar e recalcular' : 'Salvar configuração'}
           </button>
@@ -546,7 +586,7 @@ export default function ScoringSettingsSection() {
         </div>
         <p className="ln-hint">
           Setores encontrados em leads que ainda não batem com nenhum segmento ou sinônimo.
-          Classifique para adicionar como sinônimo e recalcular os leads afetados.
+          Classifique para adicionar como sinônimo em uma nova versão, sem recalcular os leads até a aplicação.
           {unknownQuery.data?.unknown_without_sector
             ? ` Existem também ${unknownQuery.data.unknown_without_sector} lead(s) sem setor informado.`
             : ''}

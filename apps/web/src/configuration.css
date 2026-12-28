@@ -266,3 +266,24 @@
   width: auto;
   min-height: auto;
 }
+
+.scoring-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.scoring-unsaved {
+  font-size: 12px;
+  font-weight: 600;
+  color: rgb(180 83 9);
+}
+
+.scoring-unsaved-alert {
+  margin-top: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  color: rgb(146 64 14);
+  border-color: rgba(245, 158, 11, 0.35);
+}
