@@ -5,7 +5,7 @@
 
 services:
   antleads:
-    image: antleads@sha256:a2c332824fac735bb5de64cc30bd9dab3330a09886525f84c4286206bbdab625
+    image: antleads@sha256:59ad2d81fd5ec7c432f1ec0b5d35dd49e6bcf43ec2c87fbecff8a0ce615ea481
     container_name: antleads-test
     restart: unless-stopped
     command:
@@ -59,7 +59,7 @@ services:
       start_period: 10s
 
   antleads-mcp:
-    image: antleads@sha256:a2c332824fac735bb5de64cc30bd9dab3330a09886525f84c4286206bbdab625
+    image: antleads@sha256:59ad2d81fd5ec7c432f1ec0b5d35dd49e6bcf43ec2c87fbecff8a0ce615ea481
     container_name: antleads-mcp-test
     restart: unless-stopped
     command: ["uv", "run", "--no-dev", "python", "-m", "apps.mcp.server"]
