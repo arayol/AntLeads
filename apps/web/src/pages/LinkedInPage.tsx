@@ -839,7 +839,7 @@ export default function LinkedInPage() {
                   checked={Boolean(form.only_network)}
                   onChange={(event) => setForm({ ...form, only_network: event.target.checked })}
                 />
-                Mostrar somente conversas de 1º grau
+                Bloquear ingestão de mensagens fora de 1º grau
               </label>
             </div>
             <div className="ln-form-grid">

@@ -200,7 +200,7 @@ els.sync.addEventListener('click', async () => {
     const response = await sendMessage({ type: 'SYNC_NOW', maxConversations: 25 });
     const result = response.result || {};
     if (result.no_unread) {
-      showMessage('Nenhuma conversa não lida encontrada no filtro do LinkedIn.', 'success');
+      showMessage('Nenhuma conversa encontrada na lista de Mensagens do LinkedIn.', 'success');
       await refreshState();
       await refreshRemoteStatus();
       return;

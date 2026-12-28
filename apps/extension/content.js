@@ -1541,6 +1541,15 @@
           unread: Boolean(raw.unread) || unreadCount > 0,
           unread_count: unreadCount,
           last_activity_at: Number(raw.last_activity_at) || null,
+          participant_name: raw.participant_name
+            ? String(raw.participant_name).replace(/\s+/g, ' ').trim().slice(0, 200) || null
+            : null,
+          participant_linkedin_url: raw.participant_linkedin_url
+            ? canonicalProfileUrl(raw.participant_linkedin_url)
+            : null,
+          connection_degree: raw.connection_degree
+            ? normalizeDegree(raw.connection_degree)
+            : null,
         };
         const existing = apiCaptured.conversations.get(url);
         if (!existing) {
@@ -1551,6 +1560,13 @@
           existing.unread_count = normalized.unread_count;
           existing.last_activity_at =
             Math.max(existing.last_activity_at || 0, normalized.last_activity_at || 0) || null;
+          if (normalized.participant_name) existing.participant_name = normalized.participant_name;
+          if (normalized.participant_linkedin_url) {
+            existing.participant_linkedin_url = normalized.participant_linkedin_url;
+          }
+          if (normalized.connection_degree) {
+            existing.connection_degree = normalized.connection_degree;
+          }
         }
       }
     }

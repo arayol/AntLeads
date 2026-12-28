@@ -466,6 +466,48 @@ function selectConversationsForSync(entries, limit) {
   };
 }
 
+async function registerConversationsMetadata(syncId, entries) {
+  const payloads = (Array.isArray(entries) ? entries : [])
+    .filter(
+      (entry) => entry && entry.url && entry.participant_name && entry.participant_linkedin_url
+    )
+    .map((entry) => ({
+      thread_url: entry.url,
+      participant_name: entry.participant_name,
+      participant_linkedin_url: entry.participant_linkedin_url,
+      connection_degree: entry.connection_degree || null,
+      unread_count: Number.isFinite(Number(entry.unread_count))
+        ? Math.max(0, Number(entry.unread_count))
+        : null,
+      last_message_at: Number(entry.last_activity_at)
+        ? new Date(Number(entry.last_activity_at)).toISOString()
+        : null,
+      messages: [],
+    }));
+  if (!payloads.length) return null;
+  const totals = {
+    conversations_created: 0,
+    conversations_updated: 0,
+    leads_created: 0,
+    leads_linked: 0,
+  };
+  for (let offset = 0; offset < payloads.length; offset += 50) {
+    const chunk = payloads.slice(offset, offset + 50);
+    const result = await apiRequest('/linkedin/sync/conversations', {
+      method: 'POST',
+      body: { conversations: chunk, client_sync_id: syncId },
+    });
+    for (const key of Object.keys(totals)) {
+      totals[key] += Number(result?.[key] || 0);
+    }
+  }
+  await addLog(
+    `[${syncId}] Cadastro pela lista: ${payloads.length} conversa(s), ` +
+      `${totals.leads_created} lead(s) criado(s), ${totals.leads_linked} vinculado(s)`
+  );
+  return totals;
+}
+
 async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, options = {}) {
   const config = await getConfig();
   if (!config.antleadsToken) throw new Error('Configure o token da extensão.');
@@ -473,9 +515,9 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, opti
   const diagnosticEnabled = Boolean(options.diagnostic);
   const syncId = `sync-${Date.now().toString(36).slice(-5)}`;
   const tabId = await ensureWorkTab();
-  const unreadUrl = 'https://www.linkedin.com/messaging/?filter=unread';
-  await addLog(`[${syncId}] Abrindo filtro de não lidas...`);
-  await navigateAndWait(tabId, unreadUrl, 45000);
+  const inboxUrl = 'https://www.linkedin.com/messaging/';
+  await addLog(`[${syncId}] Abrindo lista de conversas...`);
+  await navigateAndWait(tabId, inboxUrl, 45000);
   const openedTab = await chrome.tabs.get(tabId).catch(() => null);
   await addLog(`[${syncId}] Página aberta: ${openedTab?.url || 'URL desconhecida'}`);
   let scan = { conversations: [], debug: {} };
@@ -530,11 +572,18 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, opti
     );
   }
   const entries = scan?.conversations || [];
+  if (entries.length) {
+    try {
+      await registerConversationsMetadata(syncId, entries);
+    } catch (error) {
+      await addLog(`[${syncId}] Cadastro pela lista falhou: ${error.message}`);
+    }
+  }
   const { selected, totalUnread, selectedUnread } = selectConversationsForSync(entries, limit);
   if (!entries.length) {
     const debug = scanDebug;
     await addLog(
-      `Nenhuma conversa não lida encontrada no filtro de Mensagens ` +
+      `Nenhuma conversa encontrada na lista de Mensagens ` +
         `(${debug.url || debug.path || 'página desconhecida'}, ` +
         `apiVistas=${debug.apiSeenRequests ?? 0}, apiRespostas=${debug.apiResponses ?? 0}, ` +
         `apiConversas=${debug.apiConversations ?? 0}` +
@@ -559,9 +608,9 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, opti
     };
   } else {
     await addLog(
-      `Filtro não lidas: ${entries.length} conversa(s) encontrada(s) ` +
+      `Lista: ${entries.length} conversa(s) encontrada(s) ` +
         `(fonte=${scanDebug.source || 'dom'}); ` +
-        `sincronizando ${selected.length} (${selectedUnread} não lida(s))...`
+        `abrindo threads de ${selected.length} (${selectedUnread} não lida(s))...`
     );
   }
   let totalConversations = 0;
@@ -576,6 +625,17 @@ async function syncConversations(maxConversations = SYNC_MAX_CONVERSATIONS, opti
       await navigateAndWait(tabId, entry.url);
       const openedThread = await chrome.tabs.get(tabId).catch(() => null);
       const payload = await sendToTab(tabId, { type: 'SYNC_CURRENT_THREAD' }, 60000);
+      if (payload) {
+        if (!payload.participant_name && entry.participant_name) {
+          payload.participant_name = entry.participant_name;
+        }
+        if (!payload.participant_linkedin_url && entry.participant_linkedin_url) {
+          payload.participant_linkedin_url = entry.participant_linkedin_url;
+        }
+        if (!payload.connection_degree && entry.connection_degree) {
+          payload.connection_degree = entry.connection_degree;
+        }
+      }
       const messageCount = payload?.messages?.length || 0;
       await addLog(
         `[${syncId}] Thread ${position} lida: nome="${payload?.participant_name || ''}", ` +

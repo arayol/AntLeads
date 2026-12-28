@@ -306,6 +306,7 @@ class LinkedInConversationORM(Base):
         PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True
     )
     unread_count = Column(Integer, nullable=False, default=0)
+    baseline_pending = Column(Boolean, nullable=False, default=False)
     last_message_at = Column(DateTime, nullable=True, index=True)
     last_message_preview = Column(String(500), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

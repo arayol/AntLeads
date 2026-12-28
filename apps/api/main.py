@@ -83,7 +83,7 @@ async def ensure_auth_schema():
 
 
 async def ensure_linkedin_schema():
-    """Add baseline/history marker column to existing LinkedIn messages tables."""
+    """Add baseline/history columns to existing LinkedIn tables."""
     async with engine.begin() as conn:
         result = await conn.execute(text("PRAGMA table_info(linkedin_messages)"))
         columns = {row[1] for row in result.fetchall()}
@@ -91,6 +91,19 @@ async def ensure_linkedin_schema():
             await conn.execute(
                 text(
                     "ALTER TABLE linkedin_messages ADD COLUMN is_history "
+                    "BOOLEAN NOT NULL DEFAULT 0"
+                )
+            )
+        conversation_columns = {
+            row[1]
+            for row in (
+                await conn.execute(text("PRAGMA table_info(linkedin_conversations)"))
+            ).fetchall()
+        }
+        if conversation_columns and "baseline_pending" not in conversation_columns:
+            await conn.execute(
+                text(
+                    "ALTER TABLE linkedin_conversations ADD COLUMN baseline_pending "
                     "BOOLEAN NOT NULL DEFAULT 0"
                 )
             )

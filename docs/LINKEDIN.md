@@ -52,12 +52,15 @@ Componentes:
 ### 1. Ler mensagens e atualizar o pipeline
 
 1. O usuário abre o LinkedIn (Mensagens) ou usa “Sincronizar conversas” no popup.
-2. No botão “Sincronizar conversas”, a extensão abre a lista de Mensagens com o filtro
-   `?filter=unread`. As linhas renderizadas não expõem mais o link `/messaging/thread/<id>`,
+2. No botão “Sincronizar conversas”, a extensão abre a lista completa de Mensagens
+   (`/messaging/`). As linhas renderizadas não expõem mais o link `/messaging/thread/<id>`,
    então `messaging-network.js` (content script em `world: "MAIN"`) observa passivamente a
    resposta de `messengerConversations` que o próprio LinkedIn carrega na página e repassa
-   ao `content.js` apenas URL da thread, indicador de não lida, contagem e timestamps —
-   nunca cookies, tokens, cabeçalhos ou corpo de mensagens. No **sync manual**, a extensão
+   ao `content.js` URL da thread, indicador de não lida, contagem, timestamps e metadados
+   do participante direto (nome, URL do perfil e grau via `distance`) — nunca cookies,
+   tokens, cabeçalhos ou corpo de mensagens. Antes de abrir as threads, a extensão envia
+   esses metadados em lote para registrar todas as conversas da lista e criar/vincular o
+   lead ou pré-lead, mesmo que a thread não entre no limite de abertura da rodada. No **sync manual**, a extensão
    também executa um diagnóstico somente-leitura (`messengerConversations`) reutilizando a
    URL da requisição que a própria página já fez (assim `queryId` e `mailboxUrn` são
    dinâmicos), com `credentials: 'include'`, uma vez por execução. O log registra apenas
@@ -74,10 +77,13 @@ Componentes:
 3. O backend faz upsert por `(usuário, thread_key)` e deduplica mensagens por
    `external_id` estável ou por assinatura determinística normalizada (`dom:<sha256>`).
    Mensagens com ids estáveis distintos são preservadas mesmo quando o texto se repete.
-   Ao criar ou vincular um lead a uma conversa já existente, as mensagens anteriores são
-   marcadas como histórico (`is_history=true`) e não geram touches nem avanço de estágio;
-   no snapshot que cria o lead, apenas a mensagem mais recente conta como ativa, e
-   mensagens novas posteriores atualizam touches, tags, estágio e `lead.updated_at`.
+   Com `auto_create_leads`, toda conversa com nome e URL vira lead (`1st`) ou pré-lead
+   (`pre-lead-linkedin`) em `New`; o snapshot inicial é baseline histórico e só move o lead
+   para `Contacted` quando há resposta recebida da pessoa (a resposta inbound mais recente
+   gera um único toque e a tag `respondeu`). Depois do baseline, mensagens novas atualizam
+   touches, tags, estágio e `lead.updated_at`. A lista `/linkedin` mostra todas as
+   conversas sincronizadas por padrão, com selo de grau; `only_network` bloqueia ingestão
+   e envio fora de 1º grau sem esconder a conversa.
 4. Cada mensagem nova gera um toque `linkedin` no lead (ou na empresa, quando vinculado).
 5. Regras de etapa:
    - mensagem recebida ou enviada com lead em `new` → `contacted`;
@@ -257,6 +263,15 @@ confirmado; ele marca as mensagens existentes como histórico e não gera touche
 ```bash
 uv run --no-dev python -m apps.api.cli linkedin-backfill-leads --dry-run --report-file /tmp/linkedin-backfill.json
 uv run --no-dev python -m apps.api.cli linkedin-backfill-leads --apply --confirm-report /tmp/linkedin-backfill.json
+```
+
+Para reparar conversas antigas sem lead e reverter leads movidos para `Contacted` apenas
+pela nota de convite (sem resposta recebida), use `linkedin-repair` com o mesmo fluxo de
+dry-run e relatório confirmado:
+
+```bash
+uv run --no-dev python -m apps.api.cli linkedin-repair --dry-run --report-file /tmp/linkedin-repair.json
+uv run --no-dev python -m apps.api.cli linkedin-repair --apply --confirm-report /tmp/linkedin-repair.json
 ```
 
 ## Limitações conhecidas do MVP

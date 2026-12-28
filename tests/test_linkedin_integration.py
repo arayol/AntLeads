@@ -10,15 +10,18 @@ from apps.api.database import Base, get_db
 from apps.api.main import app
 from apps.api.models import (
     CompanyORM,
+    InteractionORM,
     LeadORM,
     LinkedInActionORM,
     LinkedInConversationORM,
     LinkedInMessageORM,
     McpApiKeyORM,
+    TaskORM,
     UserORM,
 )
 from apps.api.services import linkedin as service
 from apps.api.services import linkedin_backfill as linkedin_backfill
+from apps.api.services import linkedin_repair as linkedin_repair
 from apps.api.services.linkedin import (
     LinkedInGuardError,
     LinkedInRateLimitError,
@@ -26,6 +29,7 @@ from apps.api.services.linkedin import (
 from apps.api.services.company_service import create_company_record
 from apps.api.services.mcp_keys import generate_api_token, hash_api_token, mcp_rate_limiter
 from packages.core.models.lead import LeadSource, LeadStage
+from packages.core.models.task import TaskStatus, TaskType
 from packages.core.models.linkedin import (
     LinkedInActionType,
     LinkedInMessageDirection,
@@ -317,8 +321,280 @@ async def test_identical_messages_with_distinct_stable_ids_are_both_kept(db):
     result = await service.sync_conversations(db, user, payload)
     assert result["messages_created"] == 2
     assert len(await _messages(db)) == 2
-    assert len(await _touches(db)) == 2
+    messages = await _messages(db)
+    assert sorted(message.is_history for message in messages) == [False, True]
+    assert len(await _touches(db)) == 1
     assert lead.stage == LeadStage.CONTACTED
+
+
+@pytest.mark.asyncio
+async def test_unknown_degree_creates_prelead_visible_and_inbound_reply_moves_stage(db):
+    user = await _user(db)
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(auto_create_leads=True))
+    url = "https://www.linkedin.com/in/novo-contato"
+    payload = _conversation_payload(
+        [
+            LinkedInMessageInput(
+                external_id="invite-note",
+                direction=LinkedInMessageDirection.OUTBOUND,
+                sender_name="Adriano",
+                text="Olá, gostaria de me conectar à sua rede.",
+                sent_at=NOW,
+            )
+        ],
+        degree=None,
+        name="Novo Contato",
+        url=url,
+    )
+    result = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[payload])
+    )
+    assert result["leads_created"] == 1
+    assert result["touches_created"] == 0
+    lead = await _find_lead(db, url)
+    assert lead.stage == LeadStage.NEW
+    assert "linkedin" in lead.tags
+    assert "pre-lead-linkedin" in lead.tags
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+    listed = await service.list_conversations(db, user)
+    assert len(listed) == 1
+    assert listed[0]["lead_id"] == str(lead.id)
+    assert listed[0]["is_network"] is False
+
+    reply = _conversation_payload(
+        [
+            LinkedInMessageInput(
+                external_id="reply-1",
+                direction=LinkedInMessageDirection.INBOUND,
+                sender_name="Novo Contato",
+                text="Obrigado pelo convite!",
+                sent_at=NOW + timedelta(hours=1),
+            )
+        ],
+        degree=None,
+        name="Novo Contato",
+        url=url,
+    )
+    second = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[reply])
+    )
+    assert second["messages_created"] == 1
+    assert second["touches_created"] == 1
+    assert lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in lead.tags
+
+
+@pytest.mark.asyncio
+async def test_metadata_prelead_baseline_pending_and_first_inbound_reply(db):
+    user = await _user(db)
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(auto_create_leads=True))
+    url = "https://www.linkedin.com/in/prelead-baseline"
+    metadata = _conversation_payload([], degree=None, name="Pre Lead", url=url)
+    first = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[metadata])
+    )
+    assert first["leads_created"] == 1
+    lead = await _find_lead(db, url)
+    conversation = (await _conversations(db))[0]
+    assert lead.stage == LeadStage.NEW
+    assert conversation.baseline_pending is True
+
+    snapshot = _conversation_payload(
+        [
+            LinkedInMessageInput(
+                external_id="prelead-invite",
+                direction=LinkedInMessageDirection.OUTBOUND,
+                sender_name="Adriano",
+                text="Olá, gostaria de me conectar.",
+                sent_at=NOW,
+            ),
+            LinkedInMessageInput(
+                external_id="prelead-reply",
+                direction=LinkedInMessageDirection.INBOUND,
+                sender_name="Pre Lead",
+                text="Aceito, obrigado!",
+                sent_at=NOW + timedelta(hours=2),
+            ),
+        ],
+        degree=None,
+        name="Pre Lead",
+        url=url,
+    )
+    second = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[snapshot])
+    )
+    assert second["messages_created"] == 2
+    assert second["touches_created"] == 1
+    assert lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in lead.tags
+    assert conversation.baseline_pending is False
+    messages = await _messages(db)
+    by_id = {message.external_id: message for message in messages}
+    assert by_id["prelead-invite"].is_history is True
+    assert by_id["prelead-reply"].is_history is False
+
+
+@pytest.mark.asyncio
+async def test_existing_lead_without_linkedin_url_is_linked_by_unique_name(db):
+    user = await _user(db)
+    await service.update_settings(db, user.id, LinkedInSettingsUpdate(auto_create_leads=True))
+    lead = await _lead(
+        db, url=None, degree=None, name="Ana Paula Kavassaki"
+    )
+    lead.contact_info = {"linkedin": None, "linkedin_degree": None}
+    await db.flush()
+    url = "https://www.linkedin.com/in/ana-paula-kavassaki"
+    payload = _conversation_payload(
+        [], degree=None, name="Ana Paula Kavassaki", url=url
+    )
+    result = await service.sync_conversations(
+        db, user, LinkedInSyncRequest(conversations=[payload])
+    )
+    assert result["leads_linked"] == 1
+    assert result["leads_created"] == 0
+    assert lead.contact_info["linkedin"] == url
+    conversation = (await _conversations(db))[0]
+    assert conversation.lead_id == lead.id
+
+
+@pytest.mark.asyncio
+async def test_linkedin_repair_plan_and_apply_links_hidden_and_resets_invite_only_stage(db):
+    user = await _user(db)
+    await service.sync_conversations(
+        db,
+        user,
+        LinkedInSyncRequest(
+            conversations=[
+                _conversation_payload(
+                    [
+                        LinkedInMessageInput(
+                            external_id="out-only",
+                            direction=LinkedInMessageDirection.OUTBOUND,
+                            sender_name="Adriano",
+                            text="Olá, gostaria de me conectar.",
+                            sent_at=NOW,
+                        )
+                    ],
+                    degree=None,
+                    name="Outbound Only",
+                    url="https://www.linkedin.com/in/outbound-only",
+                ).model_copy(
+                    update={
+                        "thread_key": "thread:outbound-only",
+                        "thread_url": "https://www.linkedin.com/messaging/thread/outbound-only/",
+                    }
+                ),
+                _conversation_payload(
+                    [
+                        LinkedInMessageInput(
+                            external_id="inbound-only",
+                            direction=LinkedInMessageDirection.INBOUND,
+                            sender_name="Inbound Only",
+                            text="Obrigado pelo convite!",
+                            sent_at=NOW,
+                        )
+                    ],
+                    degree=None,
+                    name="Inbound Reply",
+                    url="https://www.linkedin.com/in/inbound-reply",
+                ).model_copy(
+                    update={
+                        "thread_key": "thread:inbound-reply",
+                        "thread_url": "https://www.linkedin.com/messaging/thread/inbound-reply/",
+                    }
+                ),
+            ]
+        ),
+    )
+    stage_lead = LeadORM(
+        name="Invite Only",
+        source=LeadSource.LINKEDIN,
+        stage=LeadStage.CONTACTED,
+        tags=["linkedin", "cold-lead"],
+        contact_info={
+            "linkedin": "https://www.linkedin.com/in/invite-only",
+            "linkedin_degree": "1st",
+        },
+        created_at=NOW,
+        updated_at=NOW,
+    )
+    db.add(stage_lead)
+    await db.flush()
+    stage_conv = LinkedInConversationORM(
+        user_id=str(user.id),
+        thread_key="thread:invite-only",
+        thread_url="https://www.linkedin.com/messaging/thread/invite-only/",
+        participant_name="Invite Only",
+        participant_linkedin_url="https://www.linkedin.com/in/invite-only",
+        connection_degree="1st",
+        lead_id=stage_lead.id,
+    )
+    db.add(stage_conv)
+    await db.flush()
+    stage_message = LinkedInMessageORM(
+        conversation_id=stage_conv.id,
+        external_id="invite-only-msg",
+        direction="outbound",
+        sender_name="Adriano",
+        text="Olá, gostaria de me conectar.",
+        sent_at=NOW,
+        is_history=False,
+    )
+    touch = InteractionORM(
+        lead_id=stage_lead.id,
+        type="linkedin",
+        summary="Mensagem enviada via LinkedIn",
+        text="Olá, gostaria de me conectar.",
+        date=NOW.date().isoformat(),
+        author="Adriano",
+    )
+    task = TaskORM(
+        lead_id=stage_lead.id,
+        title="Follow up with Invite Only",
+        task_type=TaskType.FOLLOW_UP,
+        status=TaskStatus.PENDING,
+    )
+    db.add_all([stage_message, touch, task])
+    await db.flush()
+
+    plan = await linkedin_repair.load_linkedin_repair_plan(db)
+    assert plan["summary"] == {
+        "unlinked": 2,
+        "unlinked_create": 2,
+        "unlinked_link": 0,
+        "unlinked_with_inbound": 1,
+        "stage_resets": 1,
+    }
+    items = {item["participant_name"]: item for item in plan["unlinked"]}
+    assert items["Outbound Only"]["proposed_stage"] == "new"
+    assert items["Inbound Reply"]["proposed_stage"] == "contacted"
+    assert plan["stage_resets"][0]["lead_name"] == "Invite Only"
+    assert len(plan["stage_resets"][0]["task_ids"]) == 1
+    assert "plan_hash" in plan
+
+    result = await linkedin_repair.apply_linkedin_repair_plan(db, plan)
+    assert result["leads_created"] == 2
+    assert result["leads_linked"] == 0
+    assert result["stage_resets"] == 1
+    await db.flush()
+    outbound_lead = await _find_lead(db, "https://www.linkedin.com/in/outbound-only")
+    inbound_lead = await _find_lead(db, "https://www.linkedin.com/in/inbound-reply")
+    assert outbound_lead.stage == LeadStage.NEW
+    assert "pre-lead-linkedin" in outbound_lead.tags
+    assert inbound_lead.stage == LeadStage.CONTACTED
+    assert "respondeu" in inbound_lead.tags
+    refreshed_stage_lead = await db.get(LeadORM, stage_lead.id)
+    assert refreshed_stage_lead.stage == LeadStage.NEW
+    assert refreshed_stage_lead.contacted_at is None
+    messages = await _messages(db)
+    assert next(m for m in messages if m.id == stage_message.id).is_history is True
+    assert await db.get(InteractionORM, touch.id) is None
+    assert await db.get(TaskORM, task.id) is None
+
+    again = await linkedin_repair.load_linkedin_repair_plan(db)
+    assert again["summary"]["unlinked"] == 0
+    assert again["summary"]["stage_resets"] == 0
 
 
 @pytest.mark.asyncio
@@ -628,7 +904,9 @@ async def test_sync_cleans_presence_and_degree_from_linked_outbound_conversation
     )
     assert result["conversations_created"] == 1
     assert result["leads_linked"] == 1
-    assert result["touches_created"] == 1
+    assert result["touches_created"] == 0
+    assert lead.stage == LeadStage.NEW
+    assert "respondeu" not in lead.tags
     conversation = (await _conversations(db))[0]
     assert conversation.lead_id == lead.id
     assert conversation.participant_name == "Edson Julkowski"
@@ -1146,7 +1424,10 @@ async def test_only_network_skips_messages_from_known_non_connections(db):
     assert skipped["messages_skipped"] == 1
     assert skipped["touches_created"] == 0
     assert await _touches(db) == []
-    assert await service.list_conversations(db, user) == []
+    visible = await service.list_conversations(db, user)
+    assert len(visible) == 1
+    assert visible[0]["is_network"] is False
+    assert await service.list_conversations(db, user, only_network=True) == []
 
     await service.update_settings(db, user.id, LinkedInSettingsUpdate(only_network=False))
     accepted = await service.sync_conversations(db, user, payload)

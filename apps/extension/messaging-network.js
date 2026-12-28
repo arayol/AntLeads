@@ -112,6 +112,53 @@
     return container ? container.elements : null;
   }
 
+  function normalizeParticipantProfileUrl(value) {
+    if (!value) return null;
+    try {
+      const url = new URL(value, window.location.href);
+      if (url.protocol !== 'https:') return null;
+      if (url.hostname !== 'www.linkedin.com' && url.hostname !== 'linkedin.com') return null;
+      const match = url.pathname.match(/^\/in\/([^/]+)\/?$/);
+      if (!match) return null;
+      const slug = decodeURIComponent(match[1] || '').trim();
+      if (!slug) return null;
+      return `https://www.linkedin.com/in/${slug}`;
+    } catch {
+      return null;
+    }
+  }
+
+  function degreeFromDistance(value) {
+    const normalized = String(value || '').toUpperCase();
+    if (normalized === 'DISTANCE_1') return '1st';
+    if (normalized === 'DISTANCE_2') return '2nd';
+    if (normalized === 'DISTANCE_3' || normalized === 'DISTANCE_3_PLUS') return '3rd+';
+    return null;
+  }
+
+  function participantMetadata(element) {
+    const participants = Array.isArray(element?.conversationParticipants)
+      ? element.conversationParticipants
+      : [];
+    const others = participants.filter((participant) => {
+      const member = participant?.participantType?.member;
+      if (!member) return false;
+      return String(member.distance || '').toUpperCase() !== 'SELF';
+    });
+    if (others.length !== 1) {
+      return { participant_name: null, participant_linkedin_url: null, connection_degree: null };
+    }
+    const member = others[0].participantType.member;
+    const firstName = member?.firstName?.text || '';
+    const lastName = member?.lastName?.text || '';
+    const name = [firstName, lastName].filter(Boolean).join(' ').trim() || null;
+    return {
+      participant_name: name,
+      participant_linkedin_url: normalizeParticipantProfileUrl(member?.profileUrl),
+      connection_degree: degreeFromDistance(member?.distance),
+    };
+  }
+
   function sanitizeConversation(element) {
     if (!element || typeof element !== 'object') return null;
     const url = normalizeThreadUrl(element.conversationUrl, element.backendUrn);
@@ -122,6 +169,7 @@
       unread: element.read === false || unreadCount > 0,
       unread_count: unreadCount,
       last_activity_at: Number(element.lastActivityAt) || null,
+      ...participantMetadata(element),
     };
   }
 
@@ -198,6 +246,13 @@
         existing.unread_count = Math.max(0, Number(conversation.unread_count) || 0);
         existing.last_activity_at =
           Math.max(existing.last_activity_at || 0, conversation.last_activity_at || 0) || null;
+        if (conversation.participant_name) existing.participant_name = conversation.participant_name;
+        if (conversation.participant_linkedin_url) {
+          existing.participant_linkedin_url = conversation.participant_linkedin_url;
+        }
+        if (conversation.connection_degree) {
+          existing.connection_degree = conversation.connection_degree;
+        }
       }
     }
   }

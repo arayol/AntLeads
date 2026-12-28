@@ -153,6 +153,12 @@ def _add_tag(lead: LeadORM, tag: str) -> None:
         lead.tags = [*tags, tag]
 
 
+def _remove_tag(lead: LeadORM, tag: str) -> None:
+    tags = [item for item in (lead.tags or []) if item != tag]
+    if len(tags) != len(lead.tags or []):
+        lead.tags = tags
+
+
 def _set_lead_contact_info(lead: LeadORM, **updates) -> None:
     current = {key: value for key, value in (lead.contact_info or {}).items() if value is not None}
     for key, value in updates.items():
@@ -407,6 +413,8 @@ async def _apply_degree(
         if normalized == DEGREE_FIRST and previous != DEGREE_FIRST:
             updates["linkedin_connected_at"] = now.date().isoformat()
             _add_tag(lead, "conexao-aceita")
+        if normalized == DEGREE_FIRST:
+            _remove_tag(lead, "pre-lead-linkedin")
         _set_lead_contact_info(lead, **updates)
         lead.updated_at = now
     return normalized
@@ -469,6 +477,59 @@ async def _mark_conversation_messages_history(db: AsyncSession, conversation_id)
         .where(LinkedInMessageORM.conversation_id == conversation_id)
         .values(is_history=True)
     )
+
+
+async def _record_message_lead_effects(
+    db: AsyncSession,
+    *,
+    user: UserORM,
+    settings: LinkedInSettingsORM,
+    conversation: LinkedInConversationORM,
+    lead: LeadORM | None,
+    direction: LinkedInMessageDirection,
+    text: str,
+    sender_name: str | None,
+    sent_at: datetime,
+    now: datetime,
+) -> dict | None:
+    if lead is None:
+        return None
+    is_inbound = direction == LinkedInMessageDirection.INBOUND
+    author = (
+        (sender_name or "").strip()
+        or (conversation.participant_name or "").strip()
+        or (user.username if not is_inbound else "LinkedIn")
+    )
+    await create_touch(
+        db,
+        company_id=lead.company_id,
+        contact_id=lead.id,
+        channel="linkedin",
+        date=sent_at.date().isoformat(),
+        summary=(
+            "Mensagem recebida via LinkedIn" if is_inbound else "Mensagem enviada via LinkedIn"
+        ),
+        text=text,
+        author=author,
+    )
+    stage_change = None
+    old_stage = lead.stage
+    if is_inbound:
+        _add_tag(lead, "respondeu")
+        if settings.auto_qualify_on_reply and lead.stage == LeadStage.CONTACTED:
+            target = LeadStage.QUALIFIED
+        else:
+            target = LeadStage.CONTACTED
+    else:
+        target = LeadStage.CONTACTED
+    if await _advance_stage(db, lead, target, now):
+        stage_change = {
+            "lead_id": str(lead.id),
+            "old_stage": _value(old_stage),
+            "new_stage": _value(lead.stage),
+        }
+    lead.updated_at = now
+    return stage_change
 
 
 async def _store_message(
@@ -540,40 +601,18 @@ async def _store_message(
 
     stage_change = None
     if lead is not None and not is_history:
-        is_inbound = direction == LinkedInMessageDirection.INBOUND
-        author = (
-            (sender_name or "").strip()
-            or (conversation.participant_name or "").strip()
-            or (user.username if not is_inbound else "LinkedIn")
-        )
-        await create_touch(
+        stage_change = await _record_message_lead_effects(
             db,
-            company_id=lead.company_id,
-            contact_id=lead.id,
-            channel="linkedin",
-            date=sent_at.date().isoformat(),
-            summary=(
-                "Mensagem recebida via LinkedIn" if is_inbound else "Mensagem enviada via LinkedIn"
-            ),
+            user=user,
+            settings=settings,
+            conversation=conversation,
+            lead=lead,
+            direction=direction,
             text=text,
-            author=author,
+            sender_name=sender_name,
+            sent_at=sent_at,
+            now=now,
         )
-        old_stage = lead.stage
-        if is_inbound:
-            _add_tag(lead, "respondeu")
-            if settings.auto_qualify_on_reply and lead.stage == LeadStage.CONTACTED:
-                target = LeadStage.QUALIFIED
-            else:
-                target = LeadStage.CONTACTED
-        else:
-            target = LeadStage.CONTACTED
-        if await _advance_stage(db, lead, target, now):
-            stage_change = {
-                "lead_id": str(lead.id),
-                "old_stage": _value(old_stage),
-                "new_stage": _value(lead.stage),
-            }
-        lead.updated_at = now
     return True, stage_change
 
 
@@ -657,6 +696,12 @@ async def _ingest_conversation(
     )
     if lead is None and participant_url:
         lead = await _find_lead_by_linkedin(db, participant_url)
+    if lead is None and clean_name:
+        candidate, ambiguous = await _find_lead_by_name(db, clean_name)
+        if candidate is not None and not ambiguous and not (candidate.contact_info or {}).get(
+            "linkedin"
+        ):
+            lead = candidate
     was_created = conversation is None
     baseline_created = False
     if conversation is None:
@@ -702,25 +747,31 @@ async def _ingest_conversation(
         conversation.connection_degree = normalize_connection_degree(payload.connection_degree)
     if payload.unread_count is not None:
         conversation.unread_count = payload.unread_count
+    if payload.last_message_at and not payload.messages:
+        last_at = _to_naive_utc(payload.last_message_at)
+        if conversation.last_message_at is None or last_at > conversation.last_message_at:
+            conversation.last_message_at = last_at
     conversation.updated_at = now
 
-    if lead is None and participant_url and clean_name:
+    if lead is None and participant_url and clean_name and settings.auto_create_leads:
         degree = _effective_degree(conversation, None)
-        can_create = is_first_degree_connection(degree) or not settings.only_network
-        if settings.auto_create_leads and can_create:
-            lead = await _create_lead_record(
-                db,
-                user=user,
-                name=clean_name,
-                linkedin_url=participant_url,
-                degree=degree,
-                tags=["linkedin"],
-            )
-            conversation.lead_id = lead.id
-            stats["leads_created"] += 1
-            baseline_created = True
+        tags = ["linkedin"]
+        if degree != DEGREE_FIRST:
+            tags.append("pre-lead-linkedin")
+        lead = await _create_lead_record(
+            db,
+            user=user,
+            name=clean_name,
+            linkedin_url=participant_url,
+            degree=degree,
+            tags=tags,
+        )
+        conversation.lead_id = lead.id
+        stats["leads_created"] += 1
+        baseline_created = True
 
-    if baseline_created:
+    baseline_active = baseline_created or bool(conversation.baseline_pending)
+    if baseline_created or conversation.baseline_pending:
         # When a lead is linked/created for an existing thread, treat already stored
         # messages as history so they never generate retroactive touches or stage moves.
         await _mark_conversation_messages_history(db, conversation.id)
@@ -740,6 +791,8 @@ async def _ingest_conversation(
                 if conversation.connection_degree == DEGREE_FIRST and previous != DEGREE_FIRST:
                     updates["linkedin_connected_at"] = now.date().isoformat()
                     _add_tag(lead, "conexao-aceita")
+            if conversation.connection_degree == DEGREE_FIRST:
+                _remove_tag(lead, "pre-lead-linkedin")
         elif info.get("linkedin_degree"):
             conversation.connection_degree = normalize_connection_degree(
                 info.get("linkedin_degree")
@@ -756,20 +809,28 @@ async def _ingest_conversation(
         return {**stats, "_stage_changes": []}
 
     live_message_index = None
-    if baseline_created and payload.messages:
-        # Keep at most the newest message of the snapshot as live; older messages are
-        # baseline history and must not flood the CRM with touches.
-        best_key = None
-        for index, message in enumerate(payload.messages):
-            sent_at = _to_naive_utc(message.sent_at) or now
-            key = (sent_at, index)
-            if best_key is None or key > best_key:
-                best_key = key
-                live_message_index = index
+    if baseline_active:
+        if payload.messages:
+            inbound_indices = [
+                index
+                for index, message in enumerate(payload.messages)
+                if message.direction == LinkedInMessageDirection.INBOUND
+            ]
+            if inbound_indices:
+                live_message_index = max(
+                    inbound_indices,
+                    key=lambda index: (
+                        _to_naive_utc(payload.messages[index].sent_at) or now,
+                        index,
+                    ),
+                )
+            conversation.baseline_pending = False
+        else:
+            conversation.baseline_pending = True
 
     stage_changes: dict[str, dict] = {}
     for index, message in enumerate(payload.messages):
-        is_history = baseline_created and index != live_message_index
+        is_history = baseline_active and index != live_message_index
         created, stage_change = await _store_message(
             db,
             user=user,
@@ -792,6 +853,21 @@ async def _ingest_conversation(
             _merge_stage_changes(stage_changes, stage_change)
         else:
             stats["messages_skipped"] += 1
+            if baseline_active and index == live_message_index and lead is not None:
+                stage_change = await _record_message_lead_effects(
+                    db,
+                    user=user,
+                    settings=settings,
+                    conversation=conversation,
+                    lead=lead,
+                    direction=message.direction,
+                    text=message.text,
+                    sender_name=message.sender_name,
+                    sent_at=_to_naive_utc(message.sent_at) or now,
+                    now=now,
+                )
+                stats["touches_created"] += 1
+                _merge_stage_changes(stage_changes, stage_change)
 
     return {**stats, "_stage_changes": list(stage_changes.values())}
 
@@ -869,7 +945,6 @@ async def list_conversations(
     limit: int = 100,
     only_network: bool | None = None,
 ) -> list[dict]:
-    settings = await get_or_create_settings(db, user.id)
     result = await db.execute(
         select(LinkedInConversationORM)
         .where(
@@ -888,7 +963,9 @@ async def list_conversations(
     if lead_ids:
         lead_result = await db.execute(select(LeadORM).where(LeadORM.id.in_(lead_ids)))
         leads = {lead.id: lead for lead in lead_result.scalars().all()}
-    effective_filter = settings.only_network if only_network is None else only_network
+    # Show all synced conversations by default; only_network still guards message ingestion
+    # and sending. Explicit API filtering remains available with ?only_network=true.
+    effective_filter = bool(only_network) if only_network is not None else False
     items = []
     for conversation in conversations:
         lead = leads.get(conversation.lead_id)
@@ -916,6 +993,44 @@ async def get_conversation(
     return conversation
 
 
+async def _apply_conversation_baseline(
+    db: AsyncSession,
+    *,
+    user: UserORM,
+    settings: LinkedInSettingsORM,
+    conversation: LinkedInConversationORM,
+    lead: LeadORM,
+    now: datetime,
+) -> None:
+    await _mark_conversation_messages_history(db, conversation.id)
+    messages = list(conversation.messages or [])
+    if not messages:
+        conversation.baseline_pending = True
+        return
+    inbound = [
+        message
+        for message in messages
+        if message.direction == LinkedInMessageDirection.INBOUND.value
+    ]
+    conversation.baseline_pending = False
+    if not inbound:
+        return
+    live = max(inbound, key=lambda message: (message.sent_at or now, message.created_at or now))
+    live.is_history = False
+    await _record_message_lead_effects(
+        db,
+        user=user,
+        settings=settings,
+        conversation=conversation,
+        lead=lead,
+        direction=LinkedInMessageDirection.INBOUND,
+        text=live.text,
+        sender_name=live.sender_name,
+        sent_at=live.sent_at or now,
+        now=now,
+    )
+
+
 async def import_conversation(db: AsyncSession, user: UserORM, conversation_id: UUID) -> LeadORM:
     """Create or link a CRM lead for a synced conversation participant."""
     conversation = await get_conversation(db, user, conversation_id)
@@ -923,27 +1038,36 @@ async def import_conversation(db: AsyncSession, user: UserORM, conversation_id: 
         lead = await db.get(LeadORM, conversation.lead_id)
         if lead is not None:
             return lead
+    lead = None
     if conversation.participant_linkedin_url:
         lead = await _find_lead_by_linkedin(db, conversation.participant_linkedin_url)
-        if lead is not None:
-            conversation.lead_id = lead.id
-            conversation.updated_at = _utcnow()
-            await _mark_conversation_messages_history(db, conversation.id)
-            await db.flush()
-            return lead
-    if not conversation.participant_name:
-        raise LinkedInGuardError("A conversa não possui nome de participante para criar um lead.")
-    lead = await _create_lead_record(
-        db,
-        user=user,
-        name=conversation.participant_name,
-        linkedin_url=conversation.participant_linkedin_url,
-        degree=_effective_degree(conversation, None),
-        tags=["linkedin"],
-    )
+    if lead is None and conversation.participant_name:
+        candidate, ambiguous = await _find_lead_by_name(db, conversation.participant_name)
+        if candidate is not None and not ambiguous and not (candidate.contact_info or {}).get(
+            "linkedin"
+        ):
+            lead = candidate
+    if lead is None:
+        if not conversation.participant_name:
+            raise LinkedInGuardError(
+                "A conversa não possui nome de participante para criar um lead."
+            )
+        degree = _effective_degree(conversation, None)
+        tags = ["linkedin"]
+        if degree != DEGREE_FIRST:
+            tags.append("pre-lead-linkedin")
+        lead = await _create_lead_record(
+            db,
+            user=user,
+            name=conversation.participant_name,
+            linkedin_url=conversation.participant_linkedin_url,
+            degree=degree,
+            tags=tags,
+        )
     conversation.lead_id = lead.id
     conversation.updated_at = _utcnow()
     await _mark_conversation_messages_history(db, conversation.id)
+    conversation.baseline_pending = not bool(conversation.messages)
     await db.flush()
     return lead
 
