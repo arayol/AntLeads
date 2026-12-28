@@ -10,14 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from apps.api.config import settings
 from apps.api.database import get_db
 from apps.api.models import LeadORM, WidgetORM
-from packages.core.models.lead import LeadSource, LeadStage
+from packages.core.models.lead import LeadPriority, LeadSource, LeadStage
 from packages.core.schemas.widget import (
     WidgetConfigResponse,
     WidgetCreateRequest,
     WidgetFormSubmission,
     WidgetUpdateRequest,
 )
-from packages.ml.lead_scoring import auto_tag_lead, score_lead, suggest_lead_priority
 
 router = APIRouter()
 
@@ -141,34 +140,17 @@ async def submit_widget_form(
     if not widget:
         raise HTTPException(status_code=404, detail="Widget not found")
 
-    # Create lead from submission
-    from packages.core.models.lead import ContactInfo, Lead
-
-    temp_lead = Lead(
-        name=submission.name,
-        source=LeadSource.WEB_FORM,
-        contact_info=ContactInfo(
-            email=submission.email,
-            phone=submission.phone,
-            company=submission.company,
-        ),
-        notes=submission.message,
-        estimated_value=submission.estimated_value,
-        referrer_url=submission.referrer,
-        utm_source="widget",
-    )
-
-    # Rule-based scoring, then tags/priority based on the final score
-    score = score_lead(temp_lead)
-    temp_lead.score = score
-    suggested_tags = auto_tag_lead(temp_lead)
-    suggested_priority = suggest_lead_priority(temp_lead)
+    # Web-form leads start in New without score or temperature tags.
+    score = 0
+    suggested_tags: list[str] = []
+    suggested_priority = LeadPriority.LOW
 
     lead_orm = LeadORM(
         name=submission.name,
         source=LeadSource.WEB_FORM,
         stage=LeadStage.NEW,
         score=score,
+        score_auto=0,
         priority=suggested_priority,
         contact_info={
             "email": submission.email,

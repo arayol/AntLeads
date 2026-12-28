@@ -227,7 +227,7 @@ async def test_import_failure_in_the_middle_rolls_back_everything():
         await engine.dispose()
 
 
-def test_missing_score_uses_scoring_algorithm():
+def test_missing_score_on_new_lead_stays_unscored():
     result = validate_rows(
         [
             make_row(
@@ -243,7 +243,7 @@ def test_missing_score_uses_scoring_algorithm():
         responsibles=["Rayol"],
     )
     values = result["rows"][0]["values"]
-    assert values["score"] == 75
+    assert values["score"] == 0
 
 
 def test_new_import_columns_are_recognized_validated_and_mapped():

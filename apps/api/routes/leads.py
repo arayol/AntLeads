@@ -32,6 +32,7 @@ from packages.core.models.lead import (
     DecisionRole,
     Lead,
     LeadInteraction,
+    LeadPriority,
     LeadStage,
 )
 from packages.core.schemas.lead import (
@@ -163,11 +164,17 @@ async def create_lead(
         referrer_url=request.referrer_url,
     )
 
-    # Rule-based scoring, then tags/priority based on the final score
-    score = request.score if request.score is not None else score_lead(temp_lead)
-    temp_lead.score = score
-    suggested_tags = auto_tag_lead(temp_lead)
-    suggested_priority = suggest_lead_priority(temp_lead)
+    # New leads stay unscored and without temperature tags until contacted.
+    final_stage = request.stage or LeadStage.NEW
+    if final_stage == LeadStage.NEW:
+        score = request.score if request.score is not None else 0
+        suggested_tags = []
+        suggested_priority = LeadPriority.LOW
+    else:
+        score = request.score if request.score is not None else score_lead(temp_lead)
+        temp_lead.score = score
+        suggested_tags = auto_tag_lead(temp_lead)
+        suggested_priority = suggest_lead_priority(temp_lead)
 
     owner = await resolve_valid_owner(db, request.owner)
     if not owner:
@@ -183,8 +190,9 @@ async def create_lead(
     lead_orm = LeadORM(
         name=request.name,
         source=request.source,
-        stage=request.stage or LeadStage.NEW,
+        stage=final_stage,
         score=score,
+        score_auto=score if request.score is None else 0,
         priority=suggested_priority,
         decision_role=request.decision_role.value,
         contact_info=request.contact_info.model_dump(),

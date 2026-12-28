@@ -637,19 +637,22 @@ def validate_rows(
         warnings.extend(interaction_warnings)
 
         if not score_provided:
-            scoring_lead = CoreLead(
-                name=raw_name or "Lead",
-                source=CoreLeadSource(source or "referral"),
-                contact_info=CoreContactInfo(
-                    email=email or None,
-                    phone=phone or None,
-                    company=clean_text(row.get("company")) or None,
-                    title=clean_text(row.get("title")) or None,
-                ),
-                estimated_value=value or None,
-                notes=clean_text(row.get("notes")) or None,
-            )
-            score = score_lead(scoring_lead)
+            if (stage or "new").lower() == "new":
+                score = 0
+            else:
+                scoring_lead = CoreLead(
+                    name=raw_name or "Lead",
+                    source=CoreLeadSource(source or "referral"),
+                    contact_info=CoreContactInfo(
+                        email=email or None,
+                        phone=phone or None,
+                        company=clean_text(row.get("company")) or None,
+                        title=clean_text(row.get("title")) or None,
+                    ),
+                    estimated_value=value or None,
+                    notes=clean_text(row.get("notes")) or None,
+                )
+                score = score_lead(scoring_lead)
 
         values = {
             "id": raw_id,
