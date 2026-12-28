@@ -287,3 +287,13 @@
   color: rgb(146 64 14);
   border-color: rgba(245, 158, 11, 0.35);
 }
+
+.scoring-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.scoring-collapsed-hint {
+  margin: 0;
+}

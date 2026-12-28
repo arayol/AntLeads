@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { RotateCcw, Save, Sparkles } from 'lucide-react'
+import { ChevronDown, ChevronRight, RotateCcw, Save, Sparkles } from 'lucide-react'
 import { scoringApi } from '../services/api'
 import type { IcpSegment, ScoringConfig, ScoringPreview } from '../types'
 
@@ -95,6 +95,8 @@ export default function ScoringSettingsSection() {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [unknownChoice, setUnknownChoice] = useState<Record<string, string>>({})
+  const [segmentsOpen, setSegmentsOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
 
   const configQuery = useQuery({
     queryKey: ['scoring-config'],
@@ -343,15 +345,35 @@ export default function ScoringSettingsSection() {
       <div className="scoring-card">
         <div className="scoring-card-head">
           <h3>Segmentos de mercado</h3>
-          <button type="button" className="ln-btn ln-btn-primary" onClick={addSegment}>
-            Adicionar segmento
-          </button>
+          <div className="scoring-head-actions">
+            {segmentsOpen && (
+              <button type="button" className="ln-btn ln-btn-primary" onClick={addSegment}>
+                Adicionar segmento
+              </button>
+            )}
+            <button
+              type="button"
+              className="ln-btn scoring-collapse-btn"
+              aria-expanded={segmentsOpen}
+              onClick={() => setSegmentsOpen((value) => !value)}
+            >
+              {segmentsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {segmentsOpen ? 'Recolher' : 'Expandir'}
+            </button>
+          </div>
         </div>
-        <p className="ln-hint">
-          Cadastre os segmentos principais, sinônimos e a aderência. A nota do nível é usada
-          por padrão; uma nota própria por segmento é opcional.
-        </p>
-        <div className="ln-table-wrap">
+        {!segmentsOpen && (
+          <p className="ln-hint scoring-collapsed-hint">
+            {segments.length} segmento(s) configurado(s). Expanda para editar.
+          </p>
+        )}
+        {segmentsOpen && (
+          <>
+            <p className="ln-hint">
+              Cadastre os segmentos principais, sinônimos e a aderência. A nota do nível é usada
+              por padrão; uma nota própria por segmento é opcional.
+            </p>
+            <div className="ln-table-wrap">
           <table className="ln-table scoring-segment-table">
             <thead>
               <tr>
@@ -450,7 +472,9 @@ export default function ScoringSettingsSection() {
               )}
             </tbody>
           </table>
-        </div>
+            </div>
+          </>
+        )}
       </div>
 
       {weightSection('Cargo e poder de decisão', 'role', ROLE_LABELS)}
@@ -658,8 +682,23 @@ export default function ScoringSettingsSection() {
       <div className="scoring-card">
         <div className="scoring-card-head">
           <h3>Histórico de versões</h3>
-          <span>{historyQuery.data?.length ?? 0} versão(ões)</span>
+          <div className="scoring-head-actions">
+            <span>{historyQuery.data?.length ?? 0} versão(ões)</span>
+            <button
+              type="button"
+              className="ln-btn scoring-collapse-btn"
+              aria-expanded={historyOpen}
+              onClick={() => setHistoryOpen((value) => !value)}
+            >
+              {historyOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              {historyOpen ? 'Recolher' : 'Expandir'}
+            </button>
+          </div>
         </div>
+        {!historyOpen && (
+          <p className="ln-hint scoring-collapsed-hint">Expandir para ver o histórico de versões.</p>
+        )}
+        {historyOpen && (
         <div className="ln-table-wrap">
           <table className="ln-table">
             <thead>
@@ -701,6 +740,7 @@ export default function ScoringSettingsSection() {
             </tbody>
           </table>
         </div>
+        )}
       </div>
     </div>
   )
