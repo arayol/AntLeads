@@ -335,7 +335,7 @@ def _match_segment(sector: str | None, config: dict) -> tuple[str, str | None, i
             term_norm = normalize_text(term)
             if not term_norm:
                 continue
-            if term_norm == sector_norm or term_norm in sector_norm or sector_norm in term_norm:
+            if term_norm == sector_norm or term_norm in sector_norm:
                 if best is None or len(term_norm) > best[1]:
                     best = (segment, len(term_norm), term_norm)
     if best is None:

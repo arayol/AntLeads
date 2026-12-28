@@ -178,6 +178,30 @@ def test_icp_synonyms_custom_score_and_unknown_market():
     assert result["components"]["market"]["points"] == 6
 
 
+def test_short_sector_name_does_not_match_inside_longer_synonym():
+    config = _config_with_segments()
+    config["icp"]["segments"].append(
+        {
+            "name": "Consultoria",
+            "synonyms": ["Treinamento em negociação e bens de consumo"],
+            "level": "medium",
+            "custom_score": None,
+            "active": True,
+        }
+    )
+    config = scoring_service.validate_scoring_config(config)
+    result = scoring_service.calculate_lead_score(
+        _lead(sector="Bens de consumo"),
+        company_sector=None,
+        tasks=[],
+        analysis=None,
+        config=config,
+        now=NOW,
+    )
+    assert result["components"]["market"]["category"] == "unknown"
+    assert result["components"]["market"]["matched_segment"] is None
+
+
 def test_response_subtypes_and_time_decay_with_open_meeting_exception():
     config = _config_with_segments()
     lead = _lead()
