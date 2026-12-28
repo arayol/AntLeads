@@ -868,7 +868,12 @@ async def create_scoring_config_version(
 
 
 async def restore_scoring_config_version(
-    db: AsyncSession, target_version: int, *, username: str, now: datetime | None = None
+    db: AsyncSession,
+    target_version: int,
+    *,
+    username: str,
+    apply: bool = False,
+    now: datetime | None = None,
 ) -> dict:
     result = await db.execute(
         select(ScoringConfigVersionORM).where(ScoringConfigVersionORM.version == target_version)
@@ -881,7 +886,7 @@ async def restore_scoring_config_version(
         target.config,
         username=username,
         change_summary=f"Restaurado da versão {target_version}",
-        apply=True,
+        apply=apply,
         now=now,
     )
 
@@ -913,6 +918,7 @@ async def classify_unknown_sector(
     level: str | None = None,
     custom_score: int | None = None,
     username: str,
+    apply: bool = False,
     now: datetime | None = None,
 ) -> dict:
     cleaned = " ".join(str(sector or "").split()).strip()
@@ -945,7 +951,7 @@ async def classify_unknown_sector(
         config,
         username=username,
         change_summary=f"Setor '{cleaned}' classificado no segmento '{target['name']}'",
-        apply=True,
+        apply=apply,
         now=now,
     )
 

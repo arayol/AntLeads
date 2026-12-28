@@ -16,7 +16,7 @@ router = APIRouter()
 class ScoringConfigPayload(BaseModel):
     config: dict
     change_summary: str | None = None
-    apply: bool = True
+    apply: bool = False
 
 
 class ScoringPreviewPayload(BaseModel):
@@ -28,6 +28,7 @@ class UnknownSectorClassifyPayload(BaseModel):
     segment_name: str | None = None
     level: str | None = None
     custom_score: int | None = None
+    apply: bool = False
 
 
 class ManualScorePayload(BaseModel):
@@ -140,6 +141,7 @@ async def classify_unknown_sector(
             level=payload.level,
             custom_score=payload.custom_score,
             username=user.username,
+            apply=payload.apply,
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

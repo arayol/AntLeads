@@ -90,6 +90,7 @@ export default function ScoringSettingsSection() {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<ScoringConfig | null>(null)
   const [changeSummary, setChangeSummary] = useState('')
+  const [applyOnSave, setApplyOnSave] = useState(false)
   const [preview, setPreview] = useState<ScoringPreview | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -147,7 +148,7 @@ export default function ScoringSettingsSection() {
       return scoringApi.updateConfig({
         config: form,
         change_summary: changeSummary.trim() || 'Alteração de configuração de pontuação',
-        apply: true,
+        apply: applyOnSave,
       })
     },
     onSuccess: (result) => {
@@ -156,8 +157,11 @@ export default function ScoringSettingsSection() {
       setChangeSummary('')
       setError('')
       setMessage(
-        `Configuração salva na versão ${result.config.version}. ` +
-          `${result.applied?.leads_updated ?? 0} lead(s) recalculado(s).`
+        result.applied
+          ? `Configuração salva na versão ${result.config.version}. ` +
+              `${result.applied.leads_updated ?? 0} lead(s) recalculado(s).`
+          : `Configuração salva na versão ${result.config.version}. Nenhum lead foi recalculado; ` +
+              'use o dry-run para revisar o impacto antes de aplicar.'
       )
       invalidate()
       configQuery.refetch()
@@ -173,7 +177,9 @@ export default function ScoringSettingsSection() {
       setForm(cloneConfig(result.config.config))
       setPreview(null)
       setError('')
-      setMessage(`Configuração restaurada como versão ${result.config.version}.`)
+      setMessage(
+        `Configuração restaurada como versão ${result.config.version}. Nenhum lead foi recalculado até a aplicação.`
+      )
       invalidate()
       configQuery.refetch()
     },
@@ -491,6 +497,14 @@ export default function ScoringSettingsSection() {
             onChange={(event) => setChangeSummary(event.target.value)}
           />
         </label>
+        <label className="scoring-apply-toggle">
+          <input
+            type="checkbox"
+            checked={applyOnSave}
+            onChange={(event) => setApplyOnSave(event.target.checked)}
+          />
+          <span>Recalcular todos os leads ao salvar (deixe desmarcado antes da aprovação inicial)</span>
+        </label>
         <div className="scoring-actions">
           <button
             type="button"
@@ -507,7 +521,7 @@ export default function ScoringSettingsSection() {
             disabled={!preview || saveMutation.isPending || total !== 100}
             title={!preview ? 'Gere a pré-visualização primeiro' : ''}
           >
-            <Save size={14} /> Salvar e recalcular
+            <Save size={14} /> {applyOnSave ? 'Salvar e recalcular' : 'Salvar configuração'}
           </button>
         </div>
         {preview && (
@@ -632,7 +646,7 @@ export default function ScoringSettingsSection() {
                       onClick={() => {
                         if (
                           window.confirm(
-                            `Restaurar a configuração da versão ${version.version}? Uma nova versão será criada e os leads serão recalculados.`
+                            `Restaurar a configuração da versão ${version.version}? Uma nova versão será criada, sem recalcular os leads até a aplicação.`
                           )
                         ) {
                           restoreMutation.mutate(version.version)
