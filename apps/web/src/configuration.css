@@ -297,3 +297,28 @@
 .scoring-collapsed-hint {
   margin: 0;
 }
+
+.scoring-subsection {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-gray-200);
+}
+
+.scoring-subsection-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.scoring-subsection-head h3 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--color-gray-900);
+}
+
+.scoring-subsection-head span {
+  font-size: 12px;
+  color: var(--color-gray-500);
+}

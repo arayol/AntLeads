@@ -97,6 +97,7 @@ export default function ScoringSettingsSection() {
   const [unknownChoice, setUnknownChoice] = useState<Record<string, string>>({})
   const [segmentsOpen, setSegmentsOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [weightsOpen, setWeightsOpen] = useState(false)
 
   const configQuery = useQuery({
     queryKey: ['scoring-config'],
@@ -280,8 +281,8 @@ export default function ScoringSettingsSection() {
     section: 'role' | 'market' | 'response' | 'value' | 'stage',
     labels: Record<string, string>
   ) => (
-    <div className="scoring-card">
-      <div className="scoring-card-head">
+    <div className="scoring-subsection">
+      <div className="scoring-subsection-head">
         <h3>{title}</h3>
         <span>
           máximo {Math.max(...Object.values(form.components[section].weights))} pontos
@@ -477,72 +478,95 @@ export default function ScoringSettingsSection() {
         )}
       </div>
 
-      {weightSection('Cargo e poder de decisão', 'role', ROLE_LABELS)}
-      {weightSection('Mercado e aderência ao ICP', 'market', MARKET_LABELS)}
       <div className="scoring-card">
         <div className="scoring-card-head">
-          <h3>Decaimento da resposta</h3>
-          <span>aplicação por tempo sem interação</span>
+          <h3>Pesos e regras de pontuação</h3>
+          <button
+            type="button"
+            className="ln-btn scoring-collapse-btn"
+            aria-expanded={weightsOpen}
+            onClick={() => setWeightsOpen((value) => !value)}
+          >
+            {weightsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            {weightsOpen ? 'Recolher' : 'Expandir'}
+          </button>
         </div>
-        <div className="scoring-weight-grid">
-          <label>
-            <span>Metade após (dias)</span>
-            <input
-              type="number"
-              min={0}
-              value={form.components.response.decay.half_after_days}
-              onChange={(event) => {
-                setForm((current) => {
-                  if (!current) return current
-                  const next = cloneConfig(current)
-                  next.components.response.decay.half_after_days = Number(event.target.value)
-                  return next
-                })
-                setPreview(null)
-              }}
-            />
-          </label>
-          <label>
-            <span>Zero após (dias)</span>
-            <input
-              type="number"
-              min={1}
-              value={form.components.response.decay.zero_after_days}
-              onChange={(event) => {
-                setForm((current) => {
-                  if (!current) return current
-                  const next = cloneConfig(current)
-                  next.components.response.decay.zero_after_days = Number(event.target.value)
-                  return next
-                })
-                setPreview(null)
-              }}
-            />
-          </label>
-          <label>
-            <span>Fator na metade</span>
-            <input
-              type="number"
-              min={0}
-              max={1}
-              step={0.05}
-              value={form.components.response.decay.half_factor}
-              onChange={(event) => {
-                setForm((current) => {
-                  if (!current) return current
-                  const next = cloneConfig(current)
-                  next.components.response.decay.half_factor = Number(event.target.value)
-                  return next
-                })
-                setPreview(null)
-              }}
-            />
-          </label>
-        </div>
+        {!weightsOpen && (
+          <p className="ln-hint scoring-collapsed-hint">
+            Pesos de cargo, mercado, resposta, valor, etapa e decaimento. Expanda para editar.
+          </p>
+        )}
+        {weightsOpen && (
+          <>
+            {weightSection('Cargo e poder de decisão', 'role', ROLE_LABELS)}
+            {weightSection('Mercado e aderência ao ICP', 'market', MARKET_LABELS)}
+            <div className="scoring-subsection">
+              <div className="scoring-subsection-head">
+                <h3>Decaimento da resposta</h3>
+                <span>aplicação por tempo sem interação</span>
+              </div>
+              <div className="scoring-weight-grid">
+                <label>
+                  <span>Metade após (dias)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={form.components.response.decay.half_after_days}
+                    onChange={(event) => {
+                      setForm((current) => {
+                        if (!current) return current
+                        const next = cloneConfig(current)
+                        next.components.response.decay.half_after_days = Number(event.target.value)
+                        return next
+                      })
+                      setPreview(null)
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>Zero após (dias)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={form.components.response.decay.zero_after_days}
+                    onChange={(event) => {
+                      setForm((current) => {
+                        if (!current) return current
+                        const next = cloneConfig(current)
+                        next.components.response.decay.zero_after_days = Number(event.target.value)
+                        return next
+                      })
+                      setPreview(null)
+                    }}
+                  />
+                </label>
+                <label>
+                  <span>Fator na metade</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={form.components.response.decay.half_factor}
+                    onChange={(event) => {
+                      setForm((current) => {
+                        if (!current) return current
+                        const next = cloneConfig(current)
+                        next.components.response.decay.half_factor = Number(event.target.value)
+                        return next
+                      })
+                      setPreview(null)
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+            {weightSection('Tipo de resposta (LLM)', 'response', RESPONSE_LABELS)}
+            {weightSection('Valor estimado ou proposta', 'value', VALUE_LABELS)}
+            {weightSection('Etapa do funil', 'stage', STAGE_LABELS)}
+          </>
+        )}
       </div>
-      {weightSection('Tipo de resposta (LLM)', 'response', RESPONSE_LABELS)}
-      {weightSection('Valor estimado ou proposta', 'value', VALUE_LABELS)}
-      {weightSection('Etapa do funil', 'stage', STAGE_LABELS)}
 
       <div className="scoring-card">
         <div className="scoring-card-head">
