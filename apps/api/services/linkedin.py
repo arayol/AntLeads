@@ -1066,6 +1066,16 @@ async def import_conversation(db: AsyncSession, user: UserORM, conversation_id: 
         )
     conversation.lead_id = lead.id
     conversation.updated_at = _utcnow()
+    info = dict(lead.contact_info or {})
+    updates: dict = {}
+    if conversation.participant_linkedin_url and not info.get("linkedin"):
+        updates["linkedin"] = conversation.participant_linkedin_url
+    degree = normalize_connection_degree(conversation.connection_degree)
+    if degree and not info.get("linkedin_degree"):
+        updates["linkedin_degree"] = degree
+    if updates:
+        _set_lead_contact_info(lead, **updates)
+        lead.updated_at = _utcnow()
     await _mark_conversation_messages_history(db, conversation.id)
     conversation.baseline_pending = not bool(conversation.messages)
     await db.flush()
