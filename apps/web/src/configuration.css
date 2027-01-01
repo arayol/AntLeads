@@ -376,8 +376,10 @@
   max-width: 260px;
   padding: 7px 9px;
   border-radius: 6px;
-  background: var(--color-gray-900);
-  color: #fff;
+  background: #111827;
+  color: #f9fafb;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
   font-size: 12px;
   line-height: 1.4;
   white-space: normal;
