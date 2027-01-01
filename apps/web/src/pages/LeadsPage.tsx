@@ -663,7 +663,13 @@ export default function LeadsPage() {
             ) : (
               <div className="lf-board">
                 {visibleStages.map((stage) => {
-                  const items = filteredLeads.filter((lead) => lead.stage === stage.value)
+                  const items = filteredLeads
+                    .filter((lead) => lead.stage === stage.value)
+                    .sort(
+                      (a, b) =>
+                        (b.score ?? 0) - (a.score ?? 0) ||
+                        a.name.localeCompare(b.name, locale)
+                    )
                   const sum = items.reduce((total, lead) => total + (lead.estimated_value ?? 0), 0)
                   const collapsed = collapsedStages.includes(stage.value)
                   return (
