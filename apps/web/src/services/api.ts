@@ -16,6 +16,7 @@ import type {
   LinkedInConversation,
   LinkedInNewLead,
   LinkedInSettings,
+  LinkedInStageConfirmation,
   LinkedInStatus,
   ClassificationSettings,
   ScoringConfig,
@@ -503,6 +504,24 @@ export const linkedinApi = {
     const { data } = await api.post<{ lead_id: string; name: string }>(
       `/linkedin/conversations/${id}/import`
     )
+    return data
+  },
+
+  listStageConfirmations: async (status = 'pending') => {
+    const { data } = await api.get<{ confirmations: LinkedInStageConfirmation[] }>(
+      '/linkedin/stage-confirmations',
+      { params: { status } }
+    )
+    return data.confirmations
+  },
+
+  approveStageConfirmation: async (id: string) => {
+    const { data } = await api.post(`/linkedin/stage-confirmations/${id}/approve`)
+    return data
+  },
+
+  dismissStageConfirmation: async (id: string) => {
+    const { data } = await api.post(`/linkedin/stage-confirmations/${id}/dismiss`)
     return data
   },
 

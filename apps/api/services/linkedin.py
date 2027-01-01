@@ -22,6 +22,7 @@ from sqlalchemy.orm import selectinload
 from apps.api.models import (
     CompanyORM,
     LeadORM,
+    LeadStageConfirmationORM,
     LinkedInActionORM,
     LinkedInCandidateORM,
     LinkedInConversationORM,
@@ -468,6 +469,20 @@ async def _mark_conversation_messages_history(db: AsyncSession, conversation_id)
     )
 
 
+def _text_mentions_voxxone(text: str | None) -> bool:
+    return bool(re.search(r"\bvoxx\s*one\b", str(text or "").lower()))
+
+
+async def _conversation_has_voxxone_pitch(db: AsyncSession, conversation_id) -> bool:
+    result = await db.execute(
+        select(LinkedInMessageORM.text).where(
+            LinkedInMessageORM.conversation_id == conversation_id,
+            LinkedInMessageORM.direction == LinkedInMessageDirection.OUTBOUND.value,
+        )
+    )
+    return any(_text_mentions_voxxone(text) for text in result.scalars().all())
+
+
 async def _record_message_lead_effects(
     db: AsyncSession,
     *,
@@ -480,6 +495,7 @@ async def _record_message_lead_effects(
     sender_name: str | None,
     sent_at: datetime,
     now: datetime,
+    message: LinkedInMessageORM | None = None,
 ) -> dict | None:
     if lead is None:
         return None
@@ -505,21 +521,71 @@ async def _record_message_lead_effects(
     old_stage = lead.stage
     if is_inbound:
         _add_tag(lead, "respondeu")
-        if settings.auto_qualify_on_reply and lead.stage == LeadStage.CONTACTED:
-            target = LeadStage.QUALIFIED
-        else:
-            target = LeadStage.CONTACTED
+        if (lead.stage or LeadStage.NEW) == LeadStage.CONTACTED:
+            from apps.api.services.classification import (
+                classify_inbound_message,
+                create_lost_confirmation,
+            )
+
+            recent_rows = await db.execute(
+                select(LinkedInMessageORM)
+                .where(LinkedInMessageORM.conversation_id == conversation.id)
+                .order_by(LinkedInMessageORM.sent_at.desc(), LinkedInMessageORM.created_at.desc())
+                .limit(12)
+            )
+            recent_messages = list(recent_rows.scalars().all())
+            context = [
+                {
+                    "direction": (item.direction or "").lower(),
+                    "text": (item.text or "")[:1000],
+                }
+                for item in reversed(recent_messages)
+                if message is None or item.id != message.id
+            ][-8:]
+            pitch_present = await _conversation_has_voxxone_pitch(db, conversation.id)
+            analysis = await classify_inbound_message(
+                db,
+                user_id=str(user.id),
+                lead_id=lead.id,
+                conversation_id=conversation.id,
+                message_id=message.id if message is not None else None,
+                inbound_text=text,
+                pitch_present=pitch_present,
+                recent_context=context,
+                response_at=sent_at,
+                now=now,
+            )
+            if analysis is not None:
+                if analysis.classification == "positive":
+                    if await _advance_stage(db, lead, LeadStage.QUALIFIED, now):
+                        stage_change = {
+                            "lead_id": str(lead.id),
+                            "old_stage": _value(old_stage),
+                            "new_stage": _value(lead.stage),
+                        }
+                elif analysis.classification == "negative":
+                    await create_lost_confirmation(
+                        db,
+                        user_id=str(user.id),
+                        lead_id=lead.id,
+                        conversation_id=conversation.id,
+                        analysis_id=analysis.id,
+                        from_stage=_value(lead.stage) or "contacted",
+                        subtype=analysis.subtype,
+                        evidence=analysis.evidence,
+                        now=now,
+                    )
     else:
-        target = LeadStage.CONTACTED
-    if await _advance_stage(db, lead, target, now):
-        stage_change = {
-            "lead_id": str(lead.id),
-            "old_stage": _value(old_stage),
-            "new_stage": _value(lead.stage),
-        }
+        if _text_mentions_voxxone(text):
+            _add_tag(lead, "voxxone-apresentado")
+            if await _advance_stage(db, lead, LeadStage.CONTACTED, now):
+                stage_change = {
+                    "lead_id": str(lead.id),
+                    "old_stage": _value(old_stage),
+                    "new_stage": _value(lead.stage),
+                }
     lead.updated_at = now
     return stage_change
-
 
 async def _store_message(
     db: AsyncSession,
@@ -601,6 +667,7 @@ async def _store_message(
             sender_name=sender_name,
             sent_at=sent_at,
             now=now,
+            message=message,
         )
     return True, stage_change
 
@@ -1656,17 +1723,7 @@ async def complete_action(
                 text=note or "Convite de conexão enviado via LinkedIn.",
                 author=user.username,
             )
-            old_stage = lead.stage
             _add_tag(lead, "convite-enviado")
-            if await _advance_stage(db, lead, LeadStage.CONTACTED, now):
-                _merge_stage_changes(
-                    stage_changes,
-                    {
-                        "lead_id": str(lead.id),
-                        "old_stage": _value(old_stage),
-                        "new_stage": _value(lead.stage),
-                    },
-                )
         action.status = LinkedInActionStatus.DONE.value
     elif action.action_type == LinkedInActionType.MESSAGE.value:
         if conversation is not None and (result.thread_url or result.thread_key):
@@ -2472,3 +2529,109 @@ async def trigger_stage_tasks(db: AsyncSession, stage_changes: list[dict]) -> No
         except (ValueError, KeyError, TypeError):
             continue
         await service.create_stage_transition_tasks(lead_id, stage)
+
+
+
+def serialize_stage_confirmation(confirmation: LeadStageConfirmationORM, lead: LeadORM | None = None) -> dict:
+    return {
+        "id": str(confirmation.id),
+        "lead_id": str(confirmation.lead_id),
+        "lead_name": lead.name if lead is not None else None,
+        "conversation_id": str(confirmation.conversation_id) if confirmation.conversation_id else None,
+        "from_stage": confirmation.from_stage,
+        "to_stage": confirmation.to_stage,
+        "subtype": confirmation.subtype,
+        "reason": confirmation.reason,
+        "evidence": confirmation.evidence,
+        "status": confirmation.status,
+        "created_at": _iso(confirmation.created_at),
+        "decided_by": confirmation.decided_by,
+        "decided_at": _iso(confirmation.decided_at),
+    }
+
+
+async def list_stage_confirmations(
+    db: AsyncSession, user: UserORM, *, status: str = "pending", limit: int = 100
+) -> list[dict]:
+    result = await db.execute(
+        select(LeadStageConfirmationORM)
+        .where(
+            LeadStageConfirmationORM.user_id == str(user.id),
+            LeadStageConfirmationORM.status == status,
+        )
+        .order_by(LeadStageConfirmationORM.created_at.desc())
+        .limit(max(1, min(limit, 200)))
+    )
+    confirmations = list(result.scalars().all())
+    lead_ids = {item.lead_id for item in confirmations}
+    leads = {}
+    if lead_ids:
+        rows = await db.execute(select(LeadORM).where(LeadORM.id.in_(lead_ids)))
+        leads = {lead.id: lead for lead in rows.scalars().all()}
+    return [
+        serialize_stage_confirmation(item, leads.get(item.lead_id)) for item in confirmations
+    ]
+
+
+async def _get_stage_confirmation(
+    db: AsyncSession, user: UserORM, confirmation_id: UUID
+) -> LeadStageConfirmationORM:
+    result = await db.execute(
+        select(LeadStageConfirmationORM).where(
+            LeadStageConfirmationORM.id == confirmation_id,
+            LeadStageConfirmationORM.user_id == str(user.id),
+        )
+    )
+    confirmation = result.scalar_one_or_none()
+    if confirmation is None:
+        raise LinkedInNotFound("Confirmação não encontrada.")
+    return confirmation
+
+
+async def approve_stage_confirmation(
+    db: AsyncSession, user: UserORM, confirmation_id: UUID
+) -> dict:
+    now = _utcnow()
+    confirmation = await _get_stage_confirmation(db, user, confirmation_id)
+    if confirmation.status != "pending":
+        raise LinkedInGuardError("Esta confirmação já foi decidida.")
+    lead = await db.get(LeadORM, confirmation.lead_id)
+    if lead is None:
+        raise LinkedInNotFound("Lead não encontrado.")
+    old_stage = lead.stage
+    if lead.stage not in {LeadStage.LOST, LeadStage.WON}:
+        if lead.company_id is not None:
+            company = await db.get(CompanyORM, lead.company_id)
+            if company is not None and company.archived_at is None:
+                await update_company_fields(db, company, {"stage": LeadStage.LOST})
+            else:
+                lead.stage = LeadStage.LOST
+        else:
+            lead.stage = LeadStage.LOST
+        lead.closed_at = now
+        lead.updated_at = now
+    confirmation.status = "approved"
+    confirmation.decided_by = user.username[:120]
+    confirmation.decided_at = now
+    await db.flush()
+    return {
+        "confirmation": serialize_stage_confirmation(confirmation, lead),
+        "lead_id": str(lead.id),
+        "old_stage": _value(old_stage),
+        "new_stage": _value(lead.stage),
+    }
+
+
+async def dismiss_stage_confirmation(
+    db: AsyncSession, user: UserORM, confirmation_id: UUID
+) -> dict:
+    now = _utcnow()
+    confirmation = await _get_stage_confirmation(db, user, confirmation_id)
+    if confirmation.status != "pending":
+        raise LinkedInGuardError("Esta confirmação já foi decidida.")
+    confirmation.status = "dismissed"
+    confirmation.decided_by = user.username[:120]
+    confirmation.decided_at = now
+    await db.flush()
+    lead = await db.get(LeadORM, confirmation.lead_id)
+    return {"confirmation": serialize_stage_confirmation(confirmation, lead)}

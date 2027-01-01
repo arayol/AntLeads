@@ -17,10 +17,11 @@ import type {
   LinkedInCandidate,
   LinkedInNewLead,
   LinkedInSettings,
+  LinkedInStageConfirmation,
 } from '../types'
 import '../linkedin.css'
 
-type Tab = 'conversations' | 'actions' | 'new-leads' | 'discoveries' | 'settings'
+type Tab = 'conversations' | 'confirmations' | 'actions' | 'new-leads' | 'discoveries' | 'settings'
 
 const STAGE_LABELS: Record<string, string> = {
   new: 'Novo',
@@ -128,6 +129,11 @@ export default function LinkedInPage() {
     queryFn: () => linkedinApi.listActions(),
     refetchInterval: 5000,
   })
+  const confirmationsQuery = useQuery({
+    queryKey: ['linkedin-stage-confirmations'],
+    queryFn: () => linkedinApi.listStageConfirmations('pending'),
+    refetchInterval: 15000,
+  })
   const newLeadsQuery = useQuery({
     queryKey: ['linkedin-new-leads'],
     queryFn: () => linkedinApi.listNewLeads(),
@@ -153,6 +159,7 @@ export default function LinkedInPage() {
     queryClient.invalidateQueries({ queryKey: ['linkedin-conversations'] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-conversation', selectedId] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-actions'] })
+    queryClient.invalidateQueries({ queryKey: ['linkedin-stage-confirmations'] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-new-leads'] })
     queryClient.invalidateQueries({ queryKey: ['linkedin-discoveries'] })
     queryClient.invalidateQueries({ queryKey: ['leads'] })
@@ -190,6 +197,28 @@ export default function LinkedInPage() {
     onSuccess: () => {
       setError('')
       setNotice('Ação cancelada.')
+      invalidate()
+    },
+    onError: (err) => setError(errorDetail(err)),
+  })
+
+  const approveConfirmationMutation = useMutation({
+    mutationFn: (id: string) => linkedinApi.approveStageConfirmation(id),
+    onSuccess: (result) => {
+      setError('')
+      setNotice(
+        `Lead movido para Perdido: ${result?.confirmation?.lead_name || 'lead confirmado'}.`
+      )
+      invalidate()
+    },
+    onError: (err) => setError(errorDetail(err)),
+  })
+
+  const dismissConfirmationMutation = useMutation({
+    mutationFn: (id: string) => linkedinApi.dismissStageConfirmation(id),
+    onSuccess: () => {
+      setError('')
+      setNotice('Sugestão de Perdido descartada. O lead mantém a etapa atual.')
       invalidate()
     },
     onError: (err) => setError(errorDetail(err)),
@@ -390,6 +419,7 @@ export default function LinkedInPage() {
         {(
           [
             ['conversations', 'Conversas'],
+            ['confirmations', `Confirmações${(confirmationsQuery.data || []).length ? ` (${(confirmationsQuery.data || []).length})` : ''}`],
             ['actions', 'Fila de ações'],
             ['new-leads', 'Novos leads'],
             ['discoveries', 'Perfis da busca'],
@@ -574,6 +604,64 @@ export default function LinkedInPage() {
               </>
             )}
           </div>
+        </div>
+      )}
+
+      {tab === 'confirmations' && (
+        <div className="ln-card">
+          <div className="ln-card-title">Confirmações antes de mover para Perdido</div>
+          <p className="ln-hint">
+            Respostas negativas classificadas pela LLM não movem o lead automaticamente. Confirme
+            para enviar o lead à etapa Perdido ou descarte para manter a etapa atual.
+          </p>
+          <div className="ln-table-wrap">
+            <table className="ln-table">
+              <thead>
+                <tr>
+                  <th>Lead</th>
+                  <th>Etapa atual</th>
+                  <th>Classificação</th>
+                  <th>Evidência</th>
+                  <th>Criada</th>
+                  <th>Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(confirmationsQuery.data || []).map((item: LinkedInStageConfirmation) => (
+                  <tr key={item.id}>
+                    <td>{item.lead_name || '—'}</td>
+                    <td>{STAGE_LABELS[item.from_stage] || item.from_stage}</td>
+                    <td>{item.subtype || 'negative'}</td>
+                    <td>{item.evidence || item.reason || '—'}</td>
+                    <td>{formatDateTime(item.created_at)}</td>
+                    <td>
+                      <div className="ln-row-actions">
+                        <button
+                          type="button"
+                          className="ln-btn ln-btn-primary"
+                          disabled={approveConfirmationMutation.isPending}
+                          onClick={() => approveConfirmationMutation.mutate(item.id)}
+                        >
+                          Mover para Perdido
+                        </button>
+                        <button
+                          type="button"
+                          className="ln-btn"
+                          disabled={dismissConfirmationMutation.isPending}
+                          onClick={() => dismissConfirmationMutation.mutate(item.id)}
+                        >
+                          Manter etapa
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!(confirmationsQuery.data || []).length && (
+            <p className="ln-muted">Nenhuma confirmação pendente.</p>
+          )}
         </div>
       )}
 

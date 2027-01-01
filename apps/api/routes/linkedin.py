@@ -370,3 +370,44 @@ async def invite_discovery(
 
 
 __all__ = ["router", "LinkedInError"]
+
+
+@router.get("/stage-confirmations")
+async def list_stage_confirmations(
+    status: str = Query("pending"),
+    limit: int = Query(100, ge=1, le=200),
+    user: UserORM = Depends(get_linkedin_reader),
+    db: AsyncSession = Depends(get_db),
+):
+    items = await linkedin_service.list_stage_confirmations(
+        db, user, status=status, limit=limit
+    )
+    return {"confirmations": items}
+
+
+@router.post("/stage-confirmations/{confirmation_id}/approve")
+async def approve_stage_confirmation(
+    confirmation_id: UUID,
+    user: UserORM = Depends(get_linkedin_writer),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        result = await linkedin_service.approve_stage_confirmation(db, user, confirmation_id)
+    except LinkedInError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return result
+
+
+@router.post("/stage-confirmations/{confirmation_id}/dismiss")
+async def dismiss_stage_confirmation(
+    confirmation_id: UUID,
+    user: UserORM = Depends(get_linkedin_writer),
+    db: AsyncSession = Depends(get_db),
+):
+    try:
+        result = await linkedin_service.dismiss_stage_confirmation(db, user, confirmation_id)
+    except LinkedInError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    return result

@@ -95,6 +95,7 @@ export default function LeadsPage() {
   const [quickEditName, setQuickEditName] = useState('')
   const [quickEditTitle, setQuickEditTitle] = useState('')
   const [quickEditSaving, setQuickEditSaving] = useState(false)
+  const [quickModalLead, setQuickModalLead] = useState<Lead | null>(null)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | null>(null)
 
@@ -731,7 +732,23 @@ export default function LeadsPage() {
                               }}
                             >
                               <div className="lf-row">
-                                <span className="lf-t">{lead.name}</span>
+                                <div className="lf-name-line">
+                                  <span className="lf-t">{lead.name}</span>
+                                  <button
+                                    type="button"
+                                    className="lf-inline-edit-btn"
+                                    title={t('Edit name and role')}
+                                    aria-label={t('Edit name and role')}
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      event.preventDefault()
+                                      setQuickModalLead(lead)
+                                    }}
+                                    onKeyDown={(event) => event.stopPropagation()}
+                                  >
+                                    <Pencil size={12} aria-hidden="true" />
+                                  </button>
+                                </div>
                                 <span
                                   className={`lf-pts${lead.stage !== 'new' && lead.score >= 75 ? ' hi' : ''}`}
                                   title={t('Score for fit')}
@@ -962,6 +979,20 @@ export default function LeadsPage() {
           onRefreshLead={refreshLead}
           onChangeStage={changeStage}
           onAddInteraction={addInteraction}
+          notify={notify}
+        />
+      )}
+
+      {quickModalLead && (
+        <QuickEditLeadModal
+          lead={quickModalLead}
+          onClose={() => setQuickModalLead(null)}
+          onSave={async (id, updates) => {
+            await updateLeadRequest(id, updates)
+            queryClient.invalidateQueries({ queryKey: ['companies'] })
+            queryClient.invalidateQueries({ queryKey: ['funnel'] })
+            notify(t('Changes saved'))
+          }}
           notify={notify}
         />
       )}
@@ -2266,6 +2297,83 @@ function NewLeadModal({
           </button>
           <button type="submit" className="lf-btn lf-primary" disabled={submitting}>
             {submitting ? t('Saving...') : t('Save')}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+
+function QuickEditLeadModal({
+  lead,
+  onClose,
+  onSave,
+  notify,
+}: {
+  lead: Lead
+  onClose: () => void
+  onSave: (id: string, updates: Partial<Lead>) => Promise<void>
+  notify: (message: string) => void
+}) {
+  const { t } = useTranslation()
+  const [name, setName] = useState(lead.name ?? '')
+  const [title, setTitle] = useState(lead.contact_info?.title ?? '')
+  const [saving, setSaving] = useState(false)
+  const nameRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    nameRef.current?.focus()
+  }, [])
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const trimmedName = name.trim()
+    if (!trimmedName) {
+      notify(t('Enter the lead name.'))
+      return
+    }
+    setSaving(true)
+    try {
+      await onSave(lead.id, {
+        name: trimmedName,
+        contact_info: { ...lead.contact_info, title: title.trim() },
+      })
+      onClose()
+    } catch {
+      notify(t('Could not update lead'))
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <div
+      className="lf-modal"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+    >
+      <form className="lf-dialog lf-quick-dialog" onSubmit={(event) => void submit(event)}>
+        <h2 id="lf-quick-title">{t('Edit contact')}</h2>
+        <label htmlFor="lf-quick-name">{t('Name')}</label>
+        <input
+          id="lf-quick-name"
+          ref={nameRef}
+          value={name}
+          maxLength={200}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <label htmlFor="lf-quick-title-field">{t('Title')}</label>
+        <input
+          id="lf-quick-title-field"
+          value={title}
+          maxLength={200}
+          onChange={(event) => setTitle(event.target.value)}
+        />
+        <div className="lf-foot">
+          <button type="button" className="lf-btn" onClick={onClose}>
+            {t('Cancel')}
+          </button>
+          <button type="submit" className="lf-btn lf-primary" disabled={saving}>
+            {saving ? t('Saving...') : t('Save changes')}
           </button>
         </div>
       </form>

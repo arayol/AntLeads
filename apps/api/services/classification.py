@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import json
+import logging
+import urllib.error
+import urllib.request
 from datetime import datetime
+from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from apps.api.models import ClassificationSettingsORM
+from apps.api.models import (
+    ClassificationSettingsORM,
+    LeadStageConfirmationORM,
+    LinkedInReplyAnalysisORM,
+)
 
 DEFAULT_LLM_URL = "https://api.deepseek.com/chat/completions"
 DEFAULT_LLM_MODEL = "deepseek-flash"
@@ -203,3 +214,189 @@ async def update_settings(
     current.updated_at = datetime.utcnow()
     await db.flush()
     return current
+
+
+logger = logging.getLogger("antleads.classification")
+
+ALLOWED_SUBTYPES = {
+    "positive": {"meeting", "proposal", "price", "interest", "later", "referral"},
+    "negative": {"no_interest", "has_similar_tool", "stop"},
+    "social_ack": {"thanks", "greeting", "emoji", "welcome", "already_connected", "holiday"},
+    "auto_reply": {"vacation", "automatic", "other"},
+    "neutral": {"question", "information", "other"},
+    "unclear": {"ambiguous"},
+}
+
+
+def parse_llm_classification(content: str, threshold: float) -> dict:
+    raw = str(content or "").strip()
+    if raw.startswith("```"):
+        raw = raw.strip("`")
+        if raw.lower().startswith("json"):
+            raw = raw[4:].strip()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("LLM não retornou JSON válido.") from exc
+    if not isinstance(data, dict):
+        raise ValueError("Resposta da LLM inválida.")
+    classification = str(data.get("classification") or "").strip().lower()
+    subtype = str(data.get("subtype") or "").strip().lower()
+    try:
+        confidence = float(data.get("confidence"))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Confiança inválida na resposta da LLM.") from exc
+    if classification not in ALLOWED_SUBTYPES:
+        raise ValueError(f"Classificação inválida: {classification}")
+    if subtype not in ALLOWED_SUBTYPES[classification]:
+        raise ValueError(f"Subtipo inválido para {classification}: {subtype}")
+    if confidence < 0 or confidence > 1:
+        raise ValueError("Confiança fora de 0 a 1.")
+    evidence = str(data.get("evidence") or "").strip()[:500]
+    if confidence < float(threshold):
+        classification, subtype = "unclear", "ambiguous"
+    return {
+        "classification": classification,
+        "subtype": subtype,
+        "confidence": confidence,
+        "evidence": evidence,
+    }
+
+
+def _post_llm(config: ClassificationSettingsORM, system_prompt: str, user_prompt: str) -> str:
+    url = (config.endpoint_url or "").strip()
+    key = (config.api_key or "").strip()
+    if not url or not key:
+        raise ValueError("URL ou API Key da LLM não configurada.")
+    base_payload = {
+        "model": config.model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ],
+        "temperature": 0,
+    }
+    for with_format in (True, False):
+        payload = dict(base_payload)
+        if with_format:
+            payload["response_format"] = {"type": "json_object"}
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                raw = response.read().decode("utf-8")
+            break
+        except urllib.error.HTTPError as exc:
+            if with_format and exc.code == 400:
+                continue
+            raise RuntimeError(f"LLM retornou HTTP {exc.code}.") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise RuntimeError("Falha de rede ao chamar a LLM.") from exc
+    else:  # pragma: no cover
+        raise RuntimeError("Falha ao chamar a LLM.")
+    data = json.loads(raw)
+    try:
+        return str(data["choices"][0]["message"]["content"])
+    except (KeyError, IndexError, TypeError) as exc:
+        raise RuntimeError("Resposta da LLM sem conteúdo.") from exc
+
+
+async def classify_inbound_message(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    lead_id: UUID,
+    conversation_id: UUID,
+    message_id: UUID | None,
+    inbound_text: str,
+    pitch_present: bool,
+    recent_context: list[dict],
+    response_at: datetime | None,
+    now: datetime,
+) -> LinkedInReplyAnalysisORM | None:
+    config = await get_or_create_settings(db)
+    if not config.enabled or not (config.api_key or "").strip():
+        return None
+    if message_id is not None:
+        existing = await db.execute(
+            select(LinkedInReplyAnalysisORM).where(
+                LinkedInReplyAnalysisORM.message_id == message_id
+            ).limit(1)
+        )
+        found = existing.scalar_one_or_none()
+        if found is not None:
+            return found
+    system_prompt = config.system_prompt
+    user_prompt = render_user_prompt(
+        config.user_prompt_template,
+        pitch_present=pitch_present,
+        inbound_message=inbound_text,
+        recent_context=recent_context,
+    )
+    try:
+        content = await asyncio.to_thread(_post_llm, config, system_prompt, user_prompt)
+        parsed = parse_llm_classification(content, config.confidence_threshold)
+    except Exception as exc:
+        logger.warning("linkedin classification failed: %s", exc)
+        return None
+    analysis = LinkedInReplyAnalysisORM(
+        lead_id=lead_id,
+        conversation_id=conversation_id,
+        message_id=message_id,
+        classification=parsed["classification"],
+        subtype=parsed["subtype"],
+        confidence=parsed["confidence"],
+        evidence=parsed["evidence"],
+        response_at=response_at or now,
+        model=config.model,
+        prompt_version=prompt_version(system_prompt, config.user_prompt_template),
+        created_at=now,
+    )
+    db.add(analysis)
+    await db.flush()
+    return analysis
+
+
+async def create_lost_confirmation(
+    db: AsyncSession,
+    *,
+    user_id: str,
+    lead_id: UUID,
+    conversation_id: UUID | None,
+    analysis_id: UUID | None,
+    from_stage: str,
+    subtype: str | None,
+    evidence: str | None,
+    now: datetime,
+) -> LeadStageConfirmationORM | None:
+    existing = await db.execute(
+        select(LeadStageConfirmationORM)
+        .where(
+            LeadStageConfirmationORM.user_id == user_id,
+            LeadStageConfirmationORM.lead_id == lead_id,
+            LeadStageConfirmationORM.status == "pending",
+        )
+        .limit(1)
+    )
+    if existing.scalar_one_or_none() is not None:
+        return None
+    confirmation = LeadStageConfirmationORM(
+        user_id=user_id,
+        lead_id=lead_id,
+        conversation_id=conversation_id,
+        analysis_id=analysis_id,
+        from_stage=from_stage,
+        to_stage="lost",
+        subtype=subtype,
+        reason="Resposta negativa classificada automaticamente. Confirme antes de mover para Perdido.",
+        evidence=evidence,
+        status="pending",
+        created_at=now,
+    )
+    db.add(confirmation)
+    await db.flush()
+    return confirmation

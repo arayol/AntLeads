@@ -421,3 +421,19 @@ export interface ClassificationSettings {
   updated_by?: string | null
   updated_at?: string | null
 }
+
+export interface LinkedInStageConfirmation {
+  id: string
+  lead_id: string
+  lead_name?: string | null
+  conversation_id?: string | null
+  from_stage: string
+  to_stage: string
+  subtype?: string | null
+  reason?: string | null
+  evidence?: string | null
+  status: string
+  created_at?: string | null
+  decided_by?: string | null
+  decided_at?: string | null
+}

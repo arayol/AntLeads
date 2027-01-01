@@ -540,3 +540,30 @@ class ClassificationSettingsORM(Base):
     confidence_threshold = Column(Float, nullable=False, default=0.60)
     updated_by = Column(String(120), nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+
+class LeadStageConfirmationORM(Base):
+    """Pending human confirmation before an automatic stage move (Lost)."""
+
+    __tablename__ = "lead_stage_confirmations"
+
+    id = Column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    user_id = Column(String(36), nullable=False, index=True)
+    lead_id = Column(
+        PGUUID(as_uuid=True), ForeignKey("leads.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    conversation_id = Column(
+        PGUUID(as_uuid=True),
+        ForeignKey("linkedin_conversations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    analysis_id = Column(PGUUID(as_uuid=True), nullable=True)
+    from_stage = Column(String(24), nullable=False)
+    to_stage = Column(String(24), nullable=False, default="lost")
+    subtype = Column(String(40), nullable=True)
+    reason = Column(Text, nullable=True)
+    evidence = Column(Text, nullable=True)
+    status = Column(String(20), nullable=False, default="pending", index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    decided_by = Column(String(120), nullable=True)
+    decided_at = Column(DateTime, nullable=True)

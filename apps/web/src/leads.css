@@ -1318,3 +1318,32 @@
   justify-content: flex-end;
   gap: 4px;
 }
+
+.lf-quick-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  width: calc(100% - 32px);
+  padding: 20px;
+}
+
+.lf-quick-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 18px;
+}
+
+.lf-quick-dialog label {
+  font-size: 13px;
+  color: var(--lf-muted);
+}
+
+.lf-quick-dialog input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--lf-line);
+  border-radius: 8px;
+  background: var(--lf-panel);
+  color: var(--lf-fg);
+}
