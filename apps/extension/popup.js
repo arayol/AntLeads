@@ -197,7 +197,7 @@ els.openAntleads.addEventListener('click', async () => {
 els.sync.addEventListener('click', async () => {
   await withButton(els.sync, async () => {
     showMessage('Sincronizando conversas no LinkedIn...');
-    const response = await sendMessage({ type: 'SYNC_NOW', maxConversations: 25 });
+    const response = await sendMessage({ type: 'SYNC_NOW', maxConversations: 50 });
     const result = response.result || {};
     if (result.no_unread) {
       showMessage('Nenhuma conversa encontrada na lista de Mensagens do LinkedIn.', 'success');

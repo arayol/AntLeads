@@ -16,7 +16,7 @@ const DEFAULTS = {
   contactBatchState: null,
 };
 const MAX_LOG_ENTRIES = 120;
-const SYNC_MAX_CONVERSATIONS = 25;
+const SYNC_MAX_CONVERSATIONS = 50;
 const POLL_ALARM = 'antleads-poll';
 const AUTO_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
@@ -1031,7 +1031,7 @@ chrome.alarms.onAlarm.addListener(async (alarm) => {
     if (Date.now() - last > AUTO_SYNC_INTERVAL_MS) {
       await withWorkLock(async () => {
         try {
-          await syncConversations(10, { diagnostic: false });
+          await syncConversations(30, { diagnostic: false });
         } catch (error) {
           await addLog(`Auto-sync falhou: ${error.message}`);
         }
