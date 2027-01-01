@@ -523,3 +523,20 @@ class LinkedInReplyAnalysisORM(Base):
     model = Column(String(80), nullable=True)
     prompt_version = Column(String(40), nullable=True)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+
+class ClassificationSettingsORM(Base):
+    """Editable LLM classification settings (single row, id=1)."""
+
+    __tablename__ = "classification_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    enabled = Column(Boolean, nullable=False, default=True)
+    endpoint_url = Column(String(500), nullable=False, default="https://api.deepseek.com/chat/completions")
+    model = Column(String(120), nullable=False, default="deepseek-flash")
+    api_key = Column(Text, nullable=True)
+    system_prompt = Column(Text, nullable=False, default="")
+    user_prompt_template = Column(Text, nullable=False, default="")
+    confidence_threshold = Column(Float, nullable=False, default=0.60)
+    updated_by = Column(String(120), nullable=True)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)

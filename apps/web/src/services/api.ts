@@ -17,6 +17,7 @@ import type {
   LinkedInNewLead,
   LinkedInSettings,
   LinkedInStatus,
+  ClassificationSettings,
   ScoringConfig,
   ScoringConfigVersion,
   ScoringPreview,
@@ -614,5 +615,31 @@ export const scoringApi = {
   clearLeadScoreAdjustment: async (leadId: string) => {
     const { data } = await api.delete(`/scoring/leads/${leadId}/adjust`)
     return data
+  },
+}
+
+
+export const classificationApi = {
+  getSettings: async () => {
+    const { data } = await api.get<{ settings: ClassificationSettings }>(
+      '/classification/settings'
+    )
+    return data.settings
+  },
+  updateSettings: async (payload: {
+    enabled: boolean
+    endpoint_url: string
+    model: string
+    api_key?: string
+    clear_api_key?: boolean
+    system_prompt: string
+    user_prompt_template: string
+    confidence_threshold: number
+  }) => {
+    const { data } = await api.put<{ settings: ClassificationSettings }>(
+      '/classification/settings',
+      payload
+    )
+    return data.settings
   },
 }

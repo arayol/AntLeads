@@ -7,6 +7,7 @@ import { useTranslation, type Theme } from '../i18n'
 import type { AppSettings, User } from '../types'
 import McpKeysSection from '../components/McpKeysSection'
 import ScoringSettingsSection from '../components/ScoringSettingsSection'
+import ClassificationSettingsSection from '../components/ClassificationSettingsSection'
 import DataSection from '../components/DataSection'
 import WidgetsPage from './WidgetsPage'
 import '../configuration.css'
@@ -27,7 +28,7 @@ export default function ConfigurationPage() {
     queryFn: authApi.me,
     retry: false,
   })
-  const [activeTab, setActiveTab] = useState<'customization' | 'export' | 'widgets' | 'integrations' | 'mcp' | 'scoring'>('customization')
+  const [activeTab, setActiveTab] = useState<'customization' | 'export' | 'widgets' | 'integrations' | 'mcp' | 'scoring' | 'classification'>('customization')
 
   const updateMutation = useMutation({
     mutationFn: (updates: Partial<AppSettings>) => settingsApi.update(updates),
@@ -98,6 +99,7 @@ export default function ConfigurationPage() {
     { key: 'integrations', label: t('Integrations') },
     { key: 'mcp', label: 'MCP' },
     { key: 'scoring', label: 'Pontuação' },
+    { key: 'classification', label: 'Classificação' },
   ] as const
 
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
@@ -401,6 +403,17 @@ export default function ConfigurationPage() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'classification' && (
+        <div
+          id="config-panel-classification"
+          role="tabpanel"
+          aria-labelledby="config-tab-classification"
+          className="config-panel"
+        >
+          <ClassificationSettingsSection />
         </div>
       )}
 

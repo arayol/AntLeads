@@ -407,3 +407,17 @@ export interface UnknownSectorQueue {
   sectors: Array<{ sector: string; leads: number; lead_ids: string[] }>
   unknown_without_sector: number
 }
+
+export interface ClassificationSettings {
+  enabled: boolean
+  endpoint_url: string
+  model: string
+  api_key_configured: boolean
+  api_key_hint?: string
+  system_prompt: string
+  user_prompt_template: string
+  confidence_threshold: number
+  prompt_version?: string
+  updated_by?: string | null
+  updated_at?: string | null
+}

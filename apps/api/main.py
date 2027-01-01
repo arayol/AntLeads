@@ -18,6 +18,7 @@ from apps.api.routes import (
     admin,
     auth,
     automation,
+    classification,
     companies,
     funnel,
     leads,
@@ -292,6 +293,7 @@ app.include_router(auth.router, prefix="/api/v1/auth", tags=["auth"])
 app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(settings_routes.router, prefix="/api/v1/settings", tags=["settings"])
 app.include_router(scoring.router, prefix="/api/v1/scoring", tags=["scoring"])
+app.include_router(classification.router, prefix="/api/v1/classification", tags=["classification"])
 app.include_router(companies.router, prefix="/api/v1/companies", tags=["companies"])
 app.include_router(data_routes.router, prefix="/api/v1/data", tags=["data"])
 app.include_router(mcp_keys.router, prefix="/api/v1/mcp", tags=["mcp"])
