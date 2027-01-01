@@ -230,9 +230,6 @@ function AppContent() {
           <NavLink to="/tasks" icon={<CheckSquare size={18} />} collapsed={collapsed}>
             {t('Tasks')}
           </NavLink>
-          <NavLink to="/funnel" icon={<TrendingUp size={18} />} collapsed={collapsed}>
-            {t('Funnel')}
-          </NavLink>
           <NavLink to="/linkedin" icon={<Linkedin size={18} />} collapsed={collapsed}>
             LinkedIn
           </NavLink>
