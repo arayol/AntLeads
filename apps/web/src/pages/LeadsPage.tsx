@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { ChevronDown, ChevronUp, Eye, EyeOff, RefreshCw } from 'lucide-react'
+import { Check, ChevronDown, ChevronUp, Eye, EyeOff, Pencil, RefreshCw, X } from 'lucide-react'
 import {
   LARGE_COMPANY_VIEW_THRESHOLD,
   authApi,
@@ -91,6 +91,10 @@ export default function LeadsPage() {
   const [dragOverStage, setDragOverStage] = useState<string | null>(null)
   const [sort, setSort] = useState<SortState>({ key: null, dir: 1 })
   const [showNew, setShowNew] = useState(false)
+  const [quickEditId, setQuickEditId] = useState<string | null>(null)
+  const [quickEditName, setQuickEditName] = useState('')
+  const [quickEditTitle, setQuickEditTitle] = useState('')
+  const [quickEditSaving, setQuickEditSaving] = useState(false)
   const [toast, setToast] = useState('')
   const toastTimer = useRef<number | null>(null)
 
@@ -255,6 +259,38 @@ export default function LeadsPage() {
     queryClient.invalidateQueries({ queryKey: ['lead-stats'] })
     setOpenId(null)
     notify(t('Lead deleted'))
+  }
+
+  const startQuickEdit = (lead: Lead) => {
+    setQuickEditId(lead.id)
+    setQuickEditName(lead.name ?? '')
+    setQuickEditTitle(lead.contact_info?.title ?? '')
+  }
+
+  const saveQuickEdit = async (lead: Lead) => {
+    const trimmedName = quickEditName.trim()
+    if (!trimmedName) {
+      notify(t('Enter the lead name.'))
+      return
+    }
+    setQuickEditSaving(true)
+    try {
+      await updateLeadRequest(lead.id, {
+        name: trimmedName,
+        contact_info: {
+          ...lead.contact_info,
+          title: quickEditTitle.trim(),
+        },
+      })
+      queryClient.invalidateQueries({ queryKey: ['companies'] })
+      queryClient.invalidateQueries({ queryKey: ['funnel'] })
+      setQuickEditId(null)
+      notify(t('Changes saved'))
+    } catch {
+      notify(t('Could not update lead'))
+    } finally {
+      setQuickEditSaving(false)
+    }
   }
 
   const addInteraction = async (
@@ -797,8 +833,73 @@ export default function LeadsPage() {
                           }}
                         >
                           <td>
-                            <b>{lead.name}</b>
-                            <div className="lf-cargo">{lead.contact_info?.title ?? ''}</div>
+                            {quickEditId === lead.id ? (
+                              <form
+                                className="lf-quick-edit"
+                                onClick={(event) => event.stopPropagation()}
+                                onKeyDown={(event) => event.stopPropagation()}
+                                onSubmit={(event) => {
+                                  event.preventDefault()
+                                  void saveQuickEdit(lead)
+                                }}
+                              >
+                                <input
+                                  aria-label={t('Name')}
+                                  value={quickEditName}
+                                  maxLength={200}
+                                  autoFocus
+                                  onChange={(event) => setQuickEditName(event.target.value)}
+                                />
+                                <input
+                                  aria-label={t('Title')}
+                                  placeholder={t('Title')}
+                                  value={quickEditTitle}
+                                  maxLength={200}
+                                  onChange={(event) => setQuickEditTitle(event.target.value)}
+                                />
+                                <div className="lf-quick-edit-actions">
+                                  <button
+                                    type="submit"
+                                    className="lf-inline-edit-btn"
+                                    title={t('Save')}
+                                    aria-label={t('Save')}
+                                    disabled={quickEditSaving}
+                                  >
+                                    <Check size={14} aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="lf-inline-edit-btn"
+                                    title={t('Cancel')}
+                                    aria-label={t('Cancel')}
+                                    disabled={quickEditSaving}
+                                    onClick={() => setQuickEditId(null)}
+                                  >
+                                    <X size={14} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </form>
+                            ) : (
+                              <>
+                                <div className="lf-name-line">
+                                  <b>{lead.name}</b>
+                                  <button
+                                    type="button"
+                                    className="lf-inline-edit-btn"
+                                    title={t('Edit name and role')}
+                                    aria-label={t('Edit name and role')}
+                                    onClick={(event) => {
+                                      event.stopPropagation()
+                                      startQuickEdit(lead)
+                                    }}
+                                    onKeyDown={(event) => event.stopPropagation()}
+                                  >
+                                    <Pencil size={13} aria-hidden="true" />
+                                  </button>
+                                </div>
+                                <div className="lf-cargo">{lead.contact_info?.title ?? ''}</div>
+                              </>
+                            )}
                           </td>
                           <td>{lead.contact_info?.company ?? ''}</td>
                           <td>{t(lead.source)}</td>

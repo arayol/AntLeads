@@ -400,6 +400,7 @@ const translations: Record<Language, Record<string, string>> = {
     'Website': 'Site',
     'Company details': 'Dados da empresa',
     'Edit contact': 'Editar contato',
+    'Edit name and role': 'Editar nome e cargo',
     'Decision role': 'Papel na decisão',
     'Save company': 'Salvar empresa',
     'Save contact': 'Salvar contato',
@@ -792,6 +793,7 @@ const translations: Record<Language, Record<string, string>> = {
     English: 'Inglés',
     Portuguese: 'Portugués',
     Spanish: 'Español',
+    'Edit name and role': 'Editar nombre y cargo',
   },
 }
 

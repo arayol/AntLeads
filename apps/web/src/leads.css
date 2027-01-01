@@ -1258,3 +1258,63 @@
   color: var(--lf-muted);
   margin-bottom: 10px;
 }
+
+.lf-name-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lf-inline-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--lf-muted);
+  cursor: pointer;
+}
+
+.lf-inline-edit-btn:hover {
+  color: var(--lf-fg);
+  background: var(--lf-panel-2);
+  border-color: var(--lf-line);
+}
+
+.lf-inline-edit-btn:focus-visible {
+  outline: 2px solid var(--lf-accent);
+  outline-offset: 1px;
+}
+
+.lf-inline-edit-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.lf-quick-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 190px;
+  white-space: normal;
+}
+
+.lf-quick-edit input {
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 13px;
+  border: 1px solid var(--lf-line);
+  border-radius: 6px;
+  background: var(--lf-panel);
+  color: var(--lf-fg);
+}
+
+.lf-quick-edit-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
