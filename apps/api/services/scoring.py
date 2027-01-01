@@ -53,6 +53,7 @@ DEFAULT_SCORING_CONFIG = {
         },
         "response": {
             "weights": {
+                "meeting_scheduled": 10,
                 "positive_strong": 25,
                 "positive_deferred": 18,
                 "neutral": 10,
@@ -138,6 +139,7 @@ def validate_scoring_config(raw: dict) -> dict:
         "role": ["decision_maker", "director", "manager", "specialist", "unknown"],
         "market": ["high", "medium", "low", "unknown"],
         "response": [
+            "meeting_scheduled",
             "positive_strong",
             "positive_deferred",
             "neutral",
@@ -153,6 +155,10 @@ def validate_scoring_config(raw: dict) -> dict:
         if not isinstance(block, dict) or not isinstance(block.get("weights"), dict):
             raise ValueError(f"Pesos de {section} ausentes.")
         weights = block["weights"]
+        if section == "response" and "meeting_scheduled" not in weights:
+            weights["meeting_scheduled"] = DEFAULT_SCORING_CONFIG["components"]["response"]["weights"][
+                "meeting_scheduled"
+            ]
         cleaned = {}
         for key in keys:
             cleaned[key] = int(_number(weights.get(key), f"{section}.{key}"))
@@ -361,7 +367,9 @@ def _response_points(config: dict, analysis: LinkedInReplyAnalysisORM | None) ->
     classification = str(analysis.classification or "").lower()
     subtype = str(analysis.subtype or "").lower()
     if classification == "positive":
-        if subtype in {"meeting", "proposal", "price", "interest"}:
+        if subtype == "meeting":
+            category = "meeting_scheduled"
+        elif subtype in {"proposal", "price", "interest"}:
             category = "positive_strong"
         elif subtype in {"later", "referral"}:
             category = "positive_deferred"

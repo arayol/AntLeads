@@ -206,7 +206,7 @@ def test_response_subtypes_and_time_decay_with_open_meeting_exception():
     config = _config_with_segments()
     lead = _lead()
     cases = [
-        ("positive", "meeting", 25),
+        ("positive", "meeting", 10),
         ("positive", "proposal", 25),
         ("positive", "price", 25),
         ("positive", "interest", 25),
@@ -243,8 +243,8 @@ def test_response_subtypes_and_time_decay_with_open_meeting_exception():
     half = scoring_service.calculate_lead_score(
         lead, company_sector=None, tasks=[], analysis=old_analysis, config=config, now=NOW
     )
-    assert half["components"]["response"]["base_points"] == 25
-    assert half["components"]["response"]["points"] == 12
+    assert half["components"]["response"]["base_points"] == 10
+    assert half["components"]["response"]["points"] == 5
     assert half["components"]["response"]["decayed"] == "metade"
 
     very_old = LinkedInReplyAnalysisORM(
@@ -275,7 +275,7 @@ def test_response_subtypes_and_time_decay_with_open_meeting_exception():
         config=config,
         now=NOW,
     )
-    assert paused["components"]["response"]["points"] == 25
+    assert paused["components"]["response"]["points"] == 10
     assert paused["components"]["response"]["decayed"] == "pausado_reuniao_proposta"
 
 

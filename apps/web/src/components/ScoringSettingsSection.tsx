@@ -20,7 +20,8 @@ const MARKET_LABELS: Record<string, string> = {
 }
 
 const RESPONSE_LABELS: Record<string, string> = {
-  positive_strong: 'Positiva forte (meeting, proposal, price, interest)',
+  meeting_scheduled: 'Agendamento de Reunião',
+  positive_strong: 'Positiva forte (proposal, price, interest)',
   positive_deferred: 'Positiva futura ou indicação (later, referral)',
   neutral: 'Neutra',
   unclear: 'Incerta',
