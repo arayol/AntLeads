@@ -1265,32 +1265,36 @@
   gap: 6px;
 }
 
-.lf-inline-edit-btn {
+.lf-page .lf-inline-edit-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
   padding: 0;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   color: var(--lf-muted);
+  line-height: 1;
   cursor: pointer;
 }
 
-.lf-inline-edit-btn:hover {
+.lf-page .lf-inline-edit-btn:hover {
   color: var(--lf-fg);
   background: var(--lf-panel-2);
   border-color: var(--lf-line);
 }
 
-.lf-inline-edit-btn:focus-visible {
+.lf-page .lf-inline-edit-btn:focus-visible {
   outline: 2px solid var(--lf-accent);
   outline-offset: 1px;
 }
 
-.lf-inline-edit-btn:disabled {
+.lf-page .lf-inline-edit-btn:disabled {
   opacity: 0.5;
   cursor: default;
 }
