@@ -345,3 +345,49 @@
   color: var(--color-gray-500);
   white-space: nowrap;
 }
+
+.classification-label-with-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.classification-help {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  color: var(--color-gray-500);
+  cursor: help;
+}
+
+.classification-help:hover,
+.classification-help:focus-visible {
+  color: var(--color-gray-900);
+  outline: none;
+}
+
+.classification-help::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 8px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--color-gray-900);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+  z-index: 20;
+}
+
+.classification-help:hover::after,
+.classification-help:focus-visible::after {
+  opacity: 1;
+}

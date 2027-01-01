@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Save } from 'lucide-react'
+import { HelpCircle, Save } from 'lucide-react'
 import { classificationApi } from '../services/api'
 import type { ClassificationSettings } from '../types'
 
@@ -99,7 +99,18 @@ export default function ClassificationSettingsSection() {
         </label>
         <div className="scoring-weight-grid classification-provider-grid">
           <label>
-            <span>URL da LLM (endpoint compatível com /chat/completions)</span>
+            <span className="classification-label-with-help">
+              URL da LLM
+              <span
+                className="classification-help"
+                tabIndex={0}
+                role="note"
+                aria-label="Informe a URL completa do endpoint compatível com /chat/completions, por exemplo https://api.deepseek.com/chat/completions."
+                data-tooltip="Informe a URL completa do endpoint compatível com /chat/completions, por exemplo https://api.deepseek.com/chat/completions."
+              >
+                <HelpCircle size={14} aria-hidden="true" />
+              </span>
+            </span>
             <input
               type="text"
               value={form.endpoint_url}
