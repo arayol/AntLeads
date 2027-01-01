@@ -57,8 +57,14 @@ function formatDateTime(value?: string | null): string {
 function degreeLabel(degree?: string | null): string {
   if (degree === '1st') return '1º grau'
   if (degree === '2nd') return '2º grau'
-  if (degree === '3rd+') return '3º grau+'
+  if (degree === '3rd' || degree === '3rd+') return '3º grau+'
   return 'Não verificado'
+}
+
+function nonFirstDegreeLabel(degree?: string | null): string | null {
+  if (degree === '2nd') return '2º grau'
+  if (degree === '3rd' || degree === '3rd+') return '3º grau+'
+  return null
 }
 
 function errorDetail(error: unknown): string {
@@ -428,13 +434,11 @@ export default function LinkedInPage() {
               >
                 <div className="ln-conversation-head">
                   <strong>{conversation.participant_name || 'Sem nome'}</strong>
-                  <span
-                    className={`ln-badge ${
-                      conversation.is_network ? 'ln-badge-ok' : 'ln-badge-warn'
-                    }`}
-                  >
-                    {degreeLabel(conversation.connection_degree)}
-                  </span>
+                  {nonFirstDegreeLabel(conversation.connection_degree) && (
+                    <span className="ln-badge ln-badge-warn">
+                      {nonFirstDegreeLabel(conversation.connection_degree)}
+                    </span>
+                  )}
                 </div>
                 <p className="ln-preview">
                   {conversation.last_message_preview || 'Sem mensagens sincronizadas.'}
@@ -463,9 +467,13 @@ export default function LinkedInPage() {
                   <div>
                     <h2>{selected.participant_name || 'Sem nome'}</h2>
                     <p className="ln-muted">
-                      {degreeLabel(selected.connection_degree)}
-                      {selected.lead_name ? ` · Lead: ${selected.lead_name}` : ''}
-                      {selected.lead_stage ? ` · Etapa: ${selected.lead_stage}` : ''}
+                      {[
+                        nonFirstDegreeLabel(selected.connection_degree),
+                        selected.lead_name ? `Lead: ${selected.lead_name}` : null,
+                        selected.lead_stage ? `Etapa: ${selected.lead_stage}` : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
                   </div>
                   <div className="ln-detail-actions">
